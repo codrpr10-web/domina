@@ -1,6 +1,6 @@
 {
-  "name": "Domina PWA",
-  "short_name": "Domina",
+  "name": "Régence",
+  "short_name": "Régence",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
