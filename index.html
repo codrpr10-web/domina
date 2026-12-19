@@ -41,8 +41,11 @@
     // ========================================================
 
     const { useState, useEffect, useMemo, useRef } = React;
-    const isConfigured = !SUPABASE_URL.includes('https://tihmxgsjrynxcfxzejyl.supabase.co') && !SUPABASE_KEY.includes('sb_publishable_IuIuN1WpgxpMqs6Z6MYyRA_V6sQaR_r');
-    const sb = isConfigured ? window.supabase.createClient(https://tihmxgsjrynxcfxzejyl.supabase.co, sb_publishable_IuIuN1WpgxpMqs6Z6MYyRA_V6sQaR_r) : null;
+    const isConfigured =
+      Boolean(SUPABASE_URL && SUPABASE_KEY) &&
+      !SUPABASE_URL.includes('VOTRE_PROJECT_URL') &&
+      !SUPABASE_KEY.includes('VOTRE_CLE_SUPABASE');
+    const sb = isConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
     const DAYS_OF_WEEK = [
       { id: 1, label: 'Lun' }, { id: 2, label: 'Mar' }, { id: 3, label: 'Mer' },
@@ -303,7 +306,6 @@
         }));
         setTaskInstances(withUrls);
 
-        // Génération automatique des tâches récurrentes du jour côté Déesse
         if (isG && runDailySync && !syncLock.current && dogsList.length > 0) {
           syncLock.current = true;
           const today = todayIso();
@@ -1056,6 +1058,3 @@
   </script>
 </body>
 </html>
-```
-
----
