@@ -50,6 +50,7 @@
     ];
 
     const todayIso = () => new Date().toISOString().slice(0, 10);
+    const normalizeUrl = (u) => (!u ? '' : /^https?:\/\//i.test(u.trim()) ? u.trim() : 'https://' + u.trim());
     const getDaysUntil = (dateStr) => {
       const a = new Date(); a.setHours(0, 0, 0, 0);
       const b = new Date(dateStr + 'T12:00:00'); b.setHours(0, 0, 0, 0);
@@ -139,6 +140,9 @@
       MinusCircle: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></SvgIcon>,
     };
 
+    const px = (cx, r, a) => cx + r * Math.cos(a);
+    const py = (cy, r, a) => cy + r * Math.sin(a);
+
     function PunishmentWheelSpinner({ wheel, onResult, disabled, buttonLabel = 'Lancer la roue' }) {
       const [rotation, setRotation] = useState(0);
       const [isSpinning, setIsSpinning] = useState(false);
@@ -173,7 +177,7 @@
             <svg width="290" height="290" viewBox="0 0 290 290" className="rounded-full shadow-[0_0_35px_rgba(225,29,72,0.28)] border-4 border-amber-400/50" style={{ transform: `rotate(${rotation}deg)`, transition: isSpinning ? 'transform 4.2s cubic-bezier(0.15, 0.85, 0.25, 1)' : 'none' }}>
               {segments.map((seg, i) => {
                 const a1 = ((i * sliceDeg - 90) * Math.PI) / 180, a2 = (((i + 1) * sliceDeg - 90) * Math.PI) / 180;
-                const d = `M ${cx} ${cy} L ${x1(cx, radius, a1)} ${y1(cy, radius, a1)} A ${radius} ${radius} 0 ${sliceDeg > 180 ? 1 : 0} 1 ${x1(cx, radius, a2)} ${y1(cy, radius, a2)} Z`;
+                const d = `M ${cx} ${cy} L ${px(cx, radius, a1)} ${py(cy, radius, a1)} A ${radius} ${radius} 0 ${sliceDeg > 180 ? 1 : 0} 1 ${px(cx, radius, a2)} ${py(cy, radius, a2)} Z`;
                 return (
                   <g key={seg.id}>
                     <path d={d} fill={seg.color} stroke="#09090b" strokeWidth="2" />
@@ -192,8 +196,6 @@
         </div>
       );
     }
-    const x1 = (cx, r, a) => cx + r * Math.cos(a);
-    const y1 = (cy, r, a) => cy + r * Math.sin(a);
 
     function App() {
       const [loading, setLoading] = useState(true);
@@ -230,22 +232,28 @@
       const [regRole, setRegRole] = useState('dog');
       const [inviteInput, setInviteInput] = useState('');
 
-      const [newLink, setNewLink] = useState({ platform: '', label: '', url: '' });
-      const [newWish, setNewWish] = useState({ title: '', price: '', url: '', priority: 'high' });
+      const [newLink, setNewLink] = useState({ platform: '', url: '' });
+      const [newWish, setNewWish] = useState({ title: '', price: '', url: '', priority: 'normal' });
       const [newTask, setNewTask] = useState({ title: '', description: '', deadlineTime: '18:00', pointsReward: 25, assignedDogId: 'all', frequency: 'daily', daysOfWeek: [1, 3, 5], intervalDays: 3, dayOfMonth: 18 });
       const [newReward, setNewReward] = useState({ title: '', cost: 100, description: '' });
       const [newDate, setNewDate] = useState({ title: '', date: '', note: '' });
-      const [newPayment, setNewPayment] = useState({ dogId: '', amount: '', method: 'PayPal', note: '' });
+      const [newPayment, setNewPayment] = useState({ dogId: '', amount: '', method: 'Revolut', note: '' });
       const [pointsAdjust, setPointsAdjust] = useState({ dogId: '', amount: '', reason: '' });
       const [selectedWheelId, setSelectedWheelId] = useState('');
+      const selectedWheelIdRef = useRef('');
       const [wheelTargetDogId, setWheelTargetDogId] = useState('');
       const [newWheelName, setNewWheelName] = useState('');
       const [newSegment, setNewSegment] = useState({ label: '', color: '#e11d48' });
       const syncLock = useRef(false);
 
+      const selectWheel = (id) => {
+        selectedWheelIdRef.current = id;
+        setSelectedWheelId(id);
+      };
+
       const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 3200); };
 
-      const loadAllData = async (runDailySync = false, passedSession = undefined) => {
+      const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null) => {
         if (!sb) { setLoading(false); return; }
         try {
           let session = passedSession;
@@ -310,14 +318,27 @@
           setLinkedGoddess(allProfiles.find((u) => u.id === gId) || null);
           setMyDogs(dogsList);
           setPaymentLinks(lRes.data || []);
-          setWishlist((wRes.data || []).sort((a, b) => (a.is_fulfilled !== b.is_fulfilled ? (a.is_fulfilled ? 1 : -1) : ({ urgent: 0, high: 1, normal: 2 }[a.priority] - { urgent: 0, high: 1, normal: 2 }[b.priority]))));
+
+          // Tri : 3-Prioritaire (urgent) -> 2-Normal (normal) -> 1-Peu important (high)
+          const prioOrder = { urgent: 0, normal: 1, high: 2 };
+          setWishlist((wRes.data || []).sort((a, b) => (a.is_fulfilled !== b.is_fulfilled ? (a.is_fulfilled ? 1 : -1) : ((prioOrder[a.priority] ?? 3) - (prioOrder[b.priority] ?? 3)))));
+
           const templates = tRes.data || [];
           setTaskTemplates(templates);
           setRewards(rRes.data || []);
           setRedemptions(rdRes.data || []);
+
           const wheelsData = whRes.data || [];
           setWheels(wheelsData);
-          if (wheelsData.length && !wheelsData.some((w) => w.id === selectedWheelId)) setSelectedWheelId(wheelsData[0].id);
+          const wantedId = preferredWheelId || selectedWheelIdRef.current;
+          if (wheelsData.length > 0) {
+            if (wantedId && wheelsData.some((w) => w.id === wantedId)) {
+              selectWheel(wantedId);
+            } else {
+              selectWheel(wheelsData[0].id);
+            }
+          }
+
           setPendingSpins(psRes.data || []);
           setPunishmentLogs(plRes.data || []);
           setImportantDates(dRes.data || []);
@@ -532,7 +553,7 @@
           await sb.from('task_instances').update({ status: 'rejected' }).eq('id', inst.id);
           await sb.from('pending_wheel_spins').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_id: defWheel?.id || null, reason: `Tâche refusée : ${inst.title_snapshot}` });
           await notify(inst.dog_id, `Tâche refusée : la Déesse va tirer votre punition.`, 'punishment');
-          if (defWheel) setSelectedWheelId(defWheel.id);
+          if (defWheel) selectWheel(defWheel.id);
           setWheelTargetDogId(inst.dog_id); setActiveTab('wheel');
           showToast('Tâche refusée ! Lancez la roue.');
         }
@@ -559,13 +580,20 @@
         loadAllData(false);
       };
 
+      const renderPriorityBadge = (w) => {
+        if (w.is_fulfilled) return <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold">Offert</span>;
+        if (w.priority === 'urgent') return <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-zinc-950 font-extrabold uppercase">Prioritaire</span>;
+        if (w.priority === 'normal') return <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">Normal</span>;
+        return <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 font-semibold">Peu important</span>;
+      };
+
       if (!isConfigured) {
         return (
           <div className="min-h-[100dvh] flex items-center justify-center p-5 bg-zinc-950 text-zinc-100">
             <div className="max-w-md w-full p-6 rounded-3xl bg-zinc-900 border border-rose-500/40 space-y-3 text-center">
               <Icons.Alert className="w-8 h-8 text-amber-400 mx-auto" />
               <h1 className="text-lg font-bold">Configuration Supabase requise</h1>
-              <p className="text-xs text-zinc-400 leading-relaxed">Ouvrez <code className="text-rose-400">index.html</code> et collez votre <strong>Project URL</strong> (commençant par <code>https://</code>) et votre clé <strong>Publishable / anon</strong> tout en haut du script.</p>
+              <p className="text-xs text-zinc-400 leading-relaxed">Ouvrez <code className="text-rose-400">index.html</code> et collez votre <strong>Project URL</strong> et votre clé <strong>Publishable / anon</strong> tout en haut du script.</p>
             </div>
           </div>
         );
@@ -884,15 +912,60 @@
                   {isGoddess && <form onSubmit={async (e) => { e.preventDefault(); await sb.from('important_dates').insert({ goddess_id: goddessId, title: newDate.title, event_date: newDate.date, note: newDate.note }); setNewDate({ title: '', date: '', note: '' }); showToast('Date ajoutée.'); loadAllData(false); }} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2"><input type="text" required placeholder="Événement (ex: Anniversaire)" value={newDate.title} onChange={(e) => setNewDate({ ...newDate, title: e.target.value })} className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><div className="flex gap-2"><input type="date" required value={newDate.date} onChange={(e) => setNewDate({ ...newDate, date: e.target.value })} className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-xs font-bold">+ Ajouter</button></div></form>}
                   <div className="space-y-2">{importantDates.map((d) => { const days = getDaysUntil(d.event_date); return <div key={d.id} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 flex justify-between items-center"><div><div className="font-bold text-sm">{d.title}</div><div className="text-xs text-zinc-400">{d.event_date}</div></div><div className="flex items-center gap-2"><span className="px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-400 text-xs font-bold">{days >= 0 ? `J-${days}` : 'Passé'}</span>{isGoddess && <button onClick={async () => { await sb.from('important_dates').delete().eq('id', d.id); loadAllData(false); }} className="text-zinc-500"><Icons.Trash className="w-4 h-4" /></button>}</div></div>; })}</div>
                 </section>
+
                 <section className="space-y-3">
                   <h2 className="text-base font-bold flex items-center gap-2"><Icons.CreditCard className="w-4 h-4 text-amber-400" />Liens de paiement</h2>
-                  {isGoddess && <form onSubmit={async (e) => { e.preventDefault(); await sb.from('payment_links').insert({ goddess_id: goddessId, ...newLink }); setNewLink({ platform: '', label: '', url: '' }); showToast('Lien ajouté.'); loadAllData(false); }} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2"><div className="grid grid-cols-2 gap-2"><input type="text" required placeholder="Plateforme" value={newLink.platform} onChange={(e) => setNewLink({ ...newLink, platform: e.target.value })} className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><input type="text" required placeholder="Tag / Pseudo" value={newLink.label} onChange={(e) => setNewLink({ ...newLink, label: e.target.value })} className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /></div><div className="flex gap-2"><input type="url" placeholder="URL" value={newLink.url} onChange={(e) => setNewLink({ ...newLink, url: e.target.value })} className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 text-xs font-bold">+ Ajouter</button></div></form>}
-                  <div className="space-y-2">{paymentLinks.map((pl) => <div key={pl.id} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2"><div><div className="font-bold text-sm">{pl.platform}</div><div className="text-xs text-zinc-400">{pl.label}</div></div><div className="flex items-center gap-1.5"><button onClick={() => { navigator.clipboard?.writeText(pl.label); showToast('Copié !'); }} className="p-2 rounded-xl bg-zinc-800 text-xs"><Icons.Copy className="w-3.5 h-3.5" /></button>{pl.url && <a href={pl.url} target="_blank" rel="noreferrer" className="p-2 rounded-xl bg-zinc-800 text-xs"><Icons.ExternalLink className="w-3.5 h-3.5" /></a>}{!isGoddess && <button onClick={() => { setNewPayment((p) => ({ ...p, method: pl.platform })); setActiveTab('payments'); }} className="px-3 py-1.5 rounded-xl bg-rose-600 text-xs font-bold">Payer</button>}{isGoddess && <button onClick={async () => { await sb.from('payment_links').delete().eq('id', pl.id); loadAllData(false); }} className="p-2 text-zinc-500"><Icons.Trash className="w-4 h-4" /></button>}</div></div>)}</div>
+                  {isGoddess && (
+                    <form onSubmit={async (e) => { e.preventDefault(); if (!newLink.platform.trim()) return; await sb.from('payment_links').insert({ goddess_id: goddessId, platform: newLink.platform.trim(), label: '', url: newLink.url.trim() }); setNewLink({ platform: '', url: '' }); showToast('Lien ajouté.'); loadAllData(false); }} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2">
+                      <input type="text" required placeholder="Nom (ex: Revolut, PayPal, Throne...)" value={newLink.platform} onChange={(e) => setNewLink({ ...newLink, platform: e.target.value })} className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" />
+                      <div className="flex gap-2">
+                        <input type="text" placeholder="Lien (URL de paiement)" value={newLink.url} onChange={(e) => setNewLink({ ...newLink, url: e.target.value })} className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" />
+                        <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 text-xs font-bold shrink-0">+ Ajouter</button>
+                      </div>
+                    </form>
+                  )}
+                  <div className="space-y-2">{paymentLinks.map((pl) => { const linkHref = normalizeUrl(pl.url); return <div key={pl.id} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2"><div className="min-w-0"><div className="font-bold text-sm">{pl.platform}</div>{pl.url && <div className="text-[11px] text-zinc-400 truncate">{pl.url}</div>}</div><div className="flex items-center gap-1.5 shrink-0">{pl.url && <button onClick={() => { navigator.clipboard?.writeText(pl.url); showToast('Lien copié !'); }} className="p-2 rounded-xl bg-zinc-800 text-xs"><Icons.Copy className="w-3.5 h-3.5" /></button>}{linkHref && <a href={linkHref} target="_blank" rel="noreferrer" className="p-2 rounded-xl bg-zinc-800 text-xs"><Icons.ExternalLink className="w-3.5 h-3.5" /></a>}{!isGoddess && <button onClick={() => { setNewPayment((p) => ({ ...p, method: pl.platform })); setActiveTab('payments'); }} className="px-3 py-1.5 rounded-xl bg-rose-600 text-xs font-bold">Payer</button>}{isGoddess && <button onClick={async () => { await sb.from('payment_links').delete().eq('id', pl.id); loadAllData(false); }} className="p-2 text-zinc-500"><Icons.Trash className="w-4 h-4" /></button>}</div></div>; })}</div>
                 </section>
+
                 <section className="space-y-3">
                   <h2 className="text-base font-bold flex items-center gap-2"><Icons.Gift className="w-4 h-4 text-rose-400" />Liste d'envies (Wishlist)</h2>
-                  {isGoddess && <form onSubmit={async (e) => { e.preventDefault(); await sb.from('wishlist_items').insert({ goddess_id: goddessId, title: newWish.title, price: Number(newWish.price) || 0, url: newWish.url, priority: newWish.priority }); setNewWish({ title: '', price: '', url: '', priority: 'high' }); showToast('Envie ajoutée.'); loadAllData(false); }} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2"><div className="grid grid-cols-3 gap-2"><input type="text" required placeholder="Article..." value={newWish.title} onChange={(e) => setNewWish({ ...newWish, title: e.target.value })} className="col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><input type="number" placeholder="Prix €" value={newWish.price} onChange={(e) => setNewWish({ ...newWish, price: e.target.value })} className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /></div><input type="url" placeholder="Lien de l'article" value={newWish.url} onChange={(e) => setNewWish({ ...newWish, url: e.target.value })} className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><div className="flex gap-2"><select value={newWish.priority} onChange={(e) => setNewWish({ ...newWish, priority: e.target.value })} className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"><option value="urgent">Envie prioritaire</option><option value="high">Haute priorité</option><option value="normal">Normale</option></select><button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-xs font-bold">+ Ajouter</button></div></form>}
-                  <div className="space-y-2.5">{wishlist.map((w) => <div key={w.id} className={`p-4 rounded-2xl border flex items-center justify-between gap-2 ${w.is_fulfilled ? 'bg-zinc-900/40 border-zinc-800 opacity-55' : w.priority === 'urgent' ? 'bg-gradient-to-r from-rose-950/40 to-zinc-900 border-amber-500/50' : 'bg-zinc-900 border-zinc-800'}`}><div><div className="flex items-center gap-2 flex-wrap"><span className={`font-bold text-sm ${w.is_fulfilled ? 'line-through' : ''}`}>{w.title}</span>{!w.is_fulfilled && w.priority === 'urgent' && <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-zinc-950 font-extrabold uppercase">Prioritaire</span>}{w.is_fulfilled && <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Offert</span>}</div><div className="text-xs text-zinc-400 mt-1">{w.price} €</div></div><div className="flex items-center gap-1.5 shrink-0">{w.url && <a href={w.url} target="_blank" rel="noreferrer" className="p-2 rounded-xl bg-zinc-800 text-xs"><Icons.ExternalLink className="w-3.5 h-3.5" /></a>}{!isGoddess && !w.is_fulfilled && <button onClick={() => { setNewPayment((p) => ({ ...p, amount: String(w.price), note: `Wishlist : ${w.title}` })); setActiveTab('payments'); }} className="px-3 py-1.5 rounded-xl bg-amber-500 text-zinc-950 text-xs font-bold">Offrir</button>}{isGoddess && <><button onClick={async () => { await sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id); loadAllData(false); }} className="p-2 rounded-xl bg-zinc-800 text-emerald-400"><Icons.Check className="w-3.5 h-3.5" /></button><button onClick={async () => { await sb.from('wishlist_items').delete().eq('id', w.id); loadAllData(false); }} className="p-2 text-zinc-500"><Icons.Trash className="w-4 h-4" /></button></>}</div></div>)}</div>
+                  {isGoddess && (
+                    <form onSubmit={async (e) => { e.preventDefault(); await sb.from('wishlist_items').insert({ goddess_id: goddessId, title: newWish.title, price: Number(newWish.price) || 0, url: newWish.url, priority: newWish.priority }); setNewWish({ title: '', price: '', url: '', priority: 'normal' }); showToast('Envie ajoutée.'); loadAllData(false); }} className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2">
+                      <div className="grid grid-cols-3 gap-2"><input type="text" required placeholder="Article..." value={newWish.title} onChange={(e) => setNewWish({ ...newWish, title: e.target.value })} className="col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><input type="number" placeholder="Prix €" value={newWish.price} onChange={(e) => setNewWish({ ...newWish, price: e.target.value })} className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /></div>
+                      <input type="text" placeholder="Lien de l'article" value={newWish.url} onChange={(e) => setNewWish({ ...newWish, url: e.target.value })} className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" />
+                      <div className="flex gap-2">
+                        <select value={newWish.priority} onChange={(e) => setNewWish({ ...newWish, priority: e.target.value })} className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs">
+                          <option value="high">1 - Peu important</option>
+                          <option value="normal">2 - Normal</option>
+                          <option value="urgent">3 - Prioritaire</option>
+                        </select>
+                        <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-xs font-bold">+ Ajouter</button>
+                      </div>
+                    </form>
+                  )}
+                  <div className="space-y-2.5">{wishlist.map((w) => { const wishHref = normalizeUrl(w.url); return (
+                    <div key={w.id} className={`p-4 rounded-2xl border flex items-center justify-between gap-2 ${w.is_fulfilled ? 'bg-zinc-900/40 border-zinc-800 opacity-55' : w.priority === 'urgent' ? 'bg-gradient-to-r from-rose-950/40 to-zinc-900 border-amber-500/50' : w.priority === 'normal' ? 'bg-zinc-900 border-rose-500/30' : 'bg-zinc-900/70 border-zinc-800'}`}>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`font-bold text-sm ${w.is_fulfilled ? 'line-through' : ''}`}>{w.title}</span>
+                          {renderPriorityBadge(w)}
+                        </div>
+                        <div className="text-xs text-zinc-400 mt-1">{w.price} €</div>
+                        {isGoddess && !w.is_fulfilled && (
+                          <select value={w.priority} onChange={async (e) => { await sb.from('wishlist_items').update({ priority: e.target.value }).eq('id', w.id); showToast('Priorité modifiée.'); loadAllData(false); }} className="mt-2 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-zinc-200">
+                            <option value="high">1 - Peu important</option>
+                            <option value="normal">2 - Normal</option>
+                            <option value="urgent">3 - Prioritaire</option>
+                          </select>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {wishHref && <a href={wishHref} target="_blank" rel="noreferrer" className="p-2 rounded-xl bg-zinc-800 text-xs"><Icons.ExternalLink className="w-3.5 h-3.5" /></a>}
+                        {!isGoddess && !w.is_fulfilled && <button onClick={() => { setNewPayment((p) => ({ ...p, amount: String(w.price), note: `Wishlist : ${w.title}` })); setActiveTab('payments'); }} className="px-3 py-1.5 rounded-xl bg-amber-500 text-zinc-950 text-xs font-bold">Offrir</button>}
+                        {isGoddess && <><button onClick={async () => { await sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id); loadAllData(false); }} className="p-2 rounded-xl bg-zinc-800 text-emerald-400"><Icons.Check className="w-3.5 h-3.5" /></button><button onClick={async () => { await sb.from('wishlist_items').delete().eq('id', w.id); loadAllData(false); }} className="p-2 text-zinc-500"><Icons.Trash className="w-4 h-4" /></button></>}
+                      </div>
+                    </div>
+                  ); })}</div>
                 </section>
               </div>
             )}
@@ -904,18 +977,18 @@
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="text-lg font-bold flex items-center gap-2"><Icons.Disc className="w-5 h-5 text-rose-500" />Roue des Punitions</h2>
                       <div className="flex items-center gap-1.5">
-                        <select value={activeWheel?.id || ''} onChange={(e) => setSelectedWheelId(e.target.value)} className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 text-xs font-semibold max-w-[170px]">{wheels.map((w) => <option key={w.id} value={w.id}>{w.name}{w.is_default ? ' (Défaut)' : ''}</option>)}</select>
-                        {activeWheel && !activeWheel.is_default && <button onClick={async () => { await sb.from('punishment_wheels').update({ is_default: false }).eq('goddess_id', goddessId); await sb.from('punishment_wheels').update({ is_default: true }).eq('id', activeWheel.id); showToast('Roue par défaut.'); loadAllData(false); }} className="px-2.5 py-2 rounded-xl bg-zinc-800 text-[11px] font-semibold text-amber-300">Défaut</button>}
-                        {activeWheel && <button onClick={async () => { if (wheels.length <= 1) return showToast('Conservez au moins 1 roue.'); await sb.from('punishment_wheels').delete().eq('id', activeWheel.id); showToast('Roue supprimée.'); loadAllData(false); }} disabled={wheels.length <= 1} className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-rose-400 disabled:opacity-30"><Icons.Trash className="w-4 h-4" /></button>}
+                        <select value={activeWheel?.id || ''} onChange={(e) => selectWheel(e.target.value)} className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-2 text-xs font-semibold max-w-[170px]">{wheels.map((w) => <option key={w.id} value={w.id}>{w.name}{w.is_default ? ' (Défaut)' : ''}</option>)}</select>
+                        {activeWheel && !activeWheel.is_default && <button onClick={async () => { await sb.from('punishment_wheels').update({ is_default: false }).eq('goddess_id', goddessId); await sb.from('punishment_wheels').update({ is_default: true }).eq('id', activeWheel.id); showToast('Roue par défaut.'); loadAllData(false, undefined, activeWheel.id); }} className="px-2.5 py-2 rounded-xl bg-zinc-800 text-[11px] font-semibold text-amber-300">Défaut</button>}
+                        {activeWheel && <button onClick={async () => { if (wheels.length <= 1) return showToast('Conservez au moins 1 roue.'); const rem = wheels.filter((w) => w.id !== activeWheel.id); await sb.from('punishment_wheels').delete().eq('id', activeWheel.id); showToast('Roue supprimée.'); loadAllData(false, undefined, rem[0]?.id); }} disabled={wheels.length <= 1} className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-rose-400 disabled:opacity-30"><Icons.Trash className="w-4 h-4" /></button>}
                       </div>
                     </div>
                     {pendingSpins.length > 0 && <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500 space-y-1"><div className="text-xs font-bold uppercase tracking-wider text-rose-300">Punition à tirer ({pendingSpins.length})</div><div className="text-sm font-semibold text-white">{myDogs.find((u) => u.id === pendingSpins[0].dog_id)?.username} — {pendingSpins[0].reason}</div></div>}
                     <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-2xl p-3"><span className="text-xs text-zinc-400">Chien ciblé :</span><select value={effectiveWheelDogId} onChange={(e) => setWheelTargetDogId(e.target.value)} className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-semibold">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select></div>
-                    <div className="p-5 rounded-3xl bg-zinc-900/70 border border-zinc-800 flex flex-col items-center"><PunishmentWheelSpinner wheel={activeWheel} buttonLabel={`Punir ${myDogs.find((u) => u.id === effectiveWheelDogId)?.username || 'ce chien'}`} onResult={handleGoddessWheelResult} /></div>
+                    <div className="p-5 rounded-3xl bg-zinc-900/70 border border-zinc-800 flex flex-col items-center"><PunishmentWheelSpinner key={activeWheel?.id} wheel={activeWheel} buttonLabel={`Punir ${myDogs.find((u) => u.id === effectiveWheelDogId)?.username || 'ce chien'}`} onResult={handleGoddessWheelResult} /></div>
                     <div className="space-y-4 pt-2 border-t border-zinc-800">
                       <h3 className="text-sm font-bold">Créer / Modifier / Supprimer les roues</h3>
-                      <form onSubmit={async (e) => { e.preventDefault(); if (!newWheelName.trim()) return; const { data: cw } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name: newWheelName.trim(), is_default: false, segments: [{ id: 's1', label: 'Tribut 25€', color: '#e11d48' }, { id: 's2', label: '100 lignes', color: '#27272a' }] }).select().single(); setNewWheelName(''); if (cw) setSelectedWheelId(cw.id); showToast('Roue créée !'); loadAllData(false); }} className="flex gap-2"><input type="text" placeholder="Nom d'une nouvelle roue..." value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl bg-zinc-800 text-xs font-bold">+ Créer</button></form>
-                      {activeWheel && <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"><div className="text-xs font-semibold text-zinc-300">Segments de "{activeWheel.name}"</div><form onSubmit={async (e) => { e.preventDefault(); if (!newSegment.label.trim()) return; const next = [...(activeWheel.segments || []), { id: 'seg_' + Date.now(), ...newSegment }]; await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); setNewSegment({ label: '', color: '#be123c' }); loadAllData(false); }} className="flex gap-2"><input type="text" required placeholder="Nouvelle punition..." value={newSegment.label} onChange={(e) => setNewSegment({ ...newSegment, label: e.target.value })} className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><input type="color" value={newSegment.color} onChange={(e) => setNewSegment({ ...newSegment, color: e.target.value })} className="w-9 h-9 rounded-lg bg-zinc-950 border border-zinc-800" /><button type="submit" className="px-3 py-2 rounded-xl bg-rose-600 text-xs font-bold">+</button></form><div className="flex flex-wrap gap-2">{(activeWheel.segments || []).map((seg) => <div key={seg.id} className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs border border-zinc-700 bg-zinc-950"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: seg.color }} /><span>{seg.label}</span><button onClick={async () => { const next = activeWheel.segments.filter((s) => s.id !== seg.id); await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); loadAllData(false); }} className="text-zinc-500">×</button></div>)}</div></div>}
+                      <form onSubmit={async (e) => { e.preventDefault(); if (!newWheelName.trim()) return; const { data: cw } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name: newWheelName.trim(), is_default: false, segments: [{ id: 's1', label: 'Tribut 25€', color: '#e11d48' }, { id: 's2', label: '100 lignes', color: '#27272a' }] }).select().single(); setNewWheelName(''); if (cw) { selectWheel(cw.id); showToast('Roue créée !'); await loadAllData(false, undefined, cw.id); } }} className="flex gap-2"><input type="text" placeholder="Nom d'une nouvelle roue..." value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl bg-zinc-800 text-xs font-bold">+ Créer</button></form>
+                      {activeWheel && <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"><div className="text-xs font-semibold text-zinc-300">Segments de "{activeWheel.name}"</div><form onSubmit={async (e) => { e.preventDefault(); if (!newSegment.label.trim()) return; const next = [...(activeWheel.segments || []), { id: 'seg_' + Date.now(), ...newSegment }]; await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); setNewSegment({ label: '', color: '#be123c' }); loadAllData(false, undefined, activeWheel.id); }} className="flex gap-2"><input type="text" required placeholder="Nouvelle punition..." value={newSegment.label} onChange={(e) => setNewSegment({ ...newSegment, label: e.target.value })} className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs" /><input type="color" value={newSegment.color} onChange={(e) => setNewSegment({ ...newSegment, color: e.target.value })} className="w-9 h-9 rounded-lg bg-zinc-950 border border-zinc-800" /><button type="submit" className="px-3 py-2 rounded-xl bg-rose-600 text-xs font-bold">+</button></form><div className="flex flex-wrap gap-2">{(activeWheel.segments || []).map((seg) => <div key={seg.id} className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs border border-zinc-700 bg-zinc-950"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: seg.color }} /><span>{seg.label}</span><button onClick={async () => { const next = activeWheel.segments.filter((s) => s.id !== seg.id); await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); loadAllData(false, undefined, activeWheel.id); }} className="text-zinc-500">×</button></div>)}</div></div>}
                     </div>
                   </>
                 ) : (
@@ -938,12 +1011,12 @@
                     <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"><div className="text-sm font-bold">Total par mois</div><div className="grid grid-cols-3 gap-2">{accounting.byMonth.map((m) => <div key={m.month} className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-center"><div className="text-[11px] text-zinc-400">{m.month}</div><div className="text-base font-extrabold text-emerald-400 mt-0.5">{m.sum} €</div></div>)}</div></div>
                   </div>
                 )}
-                <form onSubmit={async (e) => { e.preventDefault(); const amt = Number(newPayment.amount); if (!amt || amt <= 0) return; const dId = isGoddess ? effectivePaymentDogId : currentUser.id; await sb.from('payments').insert({ goddess_id: goddessId, dog_id: dId, amount: amt, method: newPayment.method, note: newPayment.note || 'Tribut', paid_at: todayIso(), status: isGoddess ? 'validated' : 'pending', added_by: isGoddess ? 'goddess' : 'dog' }); if (!isGoddess) await notify(goddessId, `${currentUser.username} a déclaré un tribut de ${amt} €.`, 'payment'); setNewPayment({ ...newPayment, amount: '', note: '' }); showToast(isGoddess ? 'Paiement validé.' : 'Paiement déclaré.'); loadAllData(false); }} className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3">
+                <form onSubmit={async (e) => { e.preventDefault(); const amt = Number(newPayment.amount); if (!amt || amt <= 0) return; const dId = isGoddess ? effectivePaymentDogId : currentUser.id; await sb.from('payments').insert({ goddess_id: goddessId, dog_id: dId, amount: amt, method: newPayment.method || 'Revolut', note: newPayment.note || 'Tribut', paid_at: todayIso(), status: isGoddess ? 'validated' : 'pending', added_by: isGoddess ? 'goddess' : 'dog' }); if (!isGoddess) await notify(goddessId, `${currentUser.username} a déclaré un tribut de ${amt} €.`, 'payment'); setNewPayment({ ...newPayment, amount: '', note: '' }); showToast(isGoddess ? 'Paiement validé.' : 'Paiement déclaré.'); loadAllData(false); }} className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3">
                   <div className="text-sm font-bold">{isGoddess ? 'Ajouter un paiement reçu' : 'Déclarer un paiement'}</div>
                   <div className="grid grid-cols-2 gap-2">
                     {isGoddess && <select value={effectivePaymentDogId} onChange={(e) => setNewPayment({ ...newPayment, dogId: e.target.value })} className="col-span-2 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select>}
                     <input type="number" required min="1" placeholder="Montant (€)" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs" />
-                    <input type="text" placeholder="Méthode" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs" />
+                    <input type="text" placeholder="Méthode (Revolut...)" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs" />
                   </div>
                   <input type="text" placeholder="Motif (Tribut, Wishlist...)" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs" />
                   <button type="submit" className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-xs font-bold">{isGoddess ? 'Enregistrer (Validé)' : 'Envoyer pour validation'}</button>
