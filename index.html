@@ -1587,3 +1587,16 @@
   </script>
 </body>
 </html>
+<button id="btn-test-local" style="position:fixed;bottom:16px;right:16px;z-index:9999;padding:10px 14px;background:#111;color:#fff;border-radius:8px;">
+  Test notif locale
+</button>
+<script>
+  document.getElementById("btn-test-local").onclick = async () => {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") return alert("Permission refusée : " + perm);
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification("Test local Régence", {
+      body: "Si ça s'affiche, le téléphone sait afficher les notifs.",
+    });
+  };
+</script>
