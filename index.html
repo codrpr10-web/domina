@@ -395,10 +395,29 @@
       const sendPushToUser = async (targetUserId, title, body, url = './', tag = 'regence-notif') => {
         if (!sb || !targetUserId) return;
         try {
-          await sb.functions.invoke(PUSH_FUNCTION_NAME, {
-            body: { target_user_id: targetUserId, title, body, url, tag },
+          const { data: sData } = await sb.auth.getSession();
+          const token = sData?.session?.access_token;
+          if (!token) {
+            console.warn('PUSH_SKIP_NO_SESSION');
+            return;
+          }
+
+          const res = await fetch(`${SUPABASE_URL}/functions/v1/${PUSH_FUNCTION_NAME}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'apikey': SUPABASE_KEY,
+              'Authorization': `Bearer ${token}`,
+            },
+            body: JSON.stringify({ target_user_id: targetUserId, title, body, url, tag }),
           });
-        } catch (_) {}
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            console.warn('PUSH_INVOKE_ERR:', res.status, txt);
+          }
+        } catch (err) {
+          console.warn('PUSH_FETCH_ERR:', err);
+        }
       };
 
       const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null) => {
