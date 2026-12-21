@@ -1,13 +1,15 @@
 self.addEventListener("push", (event) => {
   let title = "Régence";
   let body = "Nouvelle notification";
-  let url = "/";
+  let tag = "regence-push";
+  let url = "./";
 
   if (event.data) {
     try {
       const data = event.data.json();
       title = data.title || title;
       body = data.body || body;
+      tag = data.tag || tag;
       url = data.url || url;
     } catch (e) {
       body = event.data.text() || body;
@@ -17,29 +19,21 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
+      tag,
+      renotify: true,
       data: { url },
     })
   );
 });
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      tag: payload.tag,
-      renotify: true,
-      data: { url: payload.url }
-    })
-  );
-});
-
-self.addEventListener('notificationclick', (event) => {
+self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || './';
+  const targetUrl = (event.notification.data && event.notification.data.url) || "./";
 
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if ('focus' in client) {
+        if ("focus" in client) {
           client.navigate(targetUrl);
           return client.focus();
         }
