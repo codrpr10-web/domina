@@ -1,19 +1,26 @@
-self.addEventListener('push', (event) => {
-  let payload = {
-    title: 'Régence',
-    body: 'Nouvelle activité sur votre salon.',
-    url: './',
-    tag: 'regence-notif'
-  };
+self.addEventListener("push", (event) => {
+  let title = "Régence";
+  let body = "Nouvelle notification";
+  let url = "/";
 
   if (event.data) {
     try {
-      const parsed = event.data.json();
-      payload = { ...payload, ...parsed };
-    } catch (_) {
-      payload.body = event.data.text() || payload.body;
+      const data = event.data.json();
+      title = data.title || title;
+      body = data.body || body;
+      url = data.url || url;
+    } catch (e) {
+      body = event.data.text() || body;
     }
   }
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      data: { url },
+    })
+  );
+});
 
   event.waitUntil(
     self.registration.showNotification(payload.title, {
