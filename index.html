@@ -1587,29 +1587,3 @@
   </script>
 </body>
 </html>
-<button id="btn-test-local" style="position:fixed;bottom:16px;right:16px;z-index:9999;padding:10px 14px;background:#111;color:#fff;border-radius:8px;">
-  Test notif locale
-</button>
-<script>
-  document.getElementById("btn-test-local").onclick = async () => {
-    const perm = await Notification.requestPermission();
-    if (perm !== "granted") return alert("Permission refusée : " + perm);
-    const reg = await navigator.serviceWorker.ready;
-    await reg.showNotification("Test local Régence", {
-      body: "Si ça s'affiche, le téléphone sait afficher les notifs.",
-    });
-  };
-</script>
-<pre id="debug-push" style="position:fixed;bottom:70px;left:16px;right:16px;z-index:9999;padding:10px;background:#000;color:#0f0;font-size:11px;border-radius:8px;white-space:pre-wrap;word-break:break-all;"></pre>
-<script>
-  (async () => {
-    const out = document.getElementById("debug-push");
-    if (!("serviceWorker" in navigator)) {
-      out.textContent = "Pas de serviceWorker";
-      return;
-    }
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
-    out.textContent = sub ? sub.endpoint : "AUCUN abonnement actif sur ce téléphone";
-  })();
-</script>
