@@ -3,6 +3,7 @@ self.addEventListener("push", (event) => {
   let body = "Nouvelle notification";
   let tag = "regence-push";
   let url = "./";
+  let icon = "./icon-notif-v2.png";
 
   if (event.data) {
     try {
@@ -11,6 +12,7 @@ self.addEventListener("push", (event) => {
       body = data.body || body;
       tag = data.tag || tag;
       url = data.url || url;
+      icon = data.icon || icon;
     } catch (e) {
       body = event.data.text() || body;
     }
@@ -19,6 +21,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
+      icon,
       tag,
       renotify: true,
       data: { url },
