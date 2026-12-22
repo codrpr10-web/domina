@@ -1055,6 +1055,22 @@
                     <Icons.X className="w-4 h-4" />
                   </button>
                 </div>
+                <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="text-[#9e947f] text-[11px]">Statut Push</div>
+                    <div className={`font-bold ${pushEnabled ? 'text-emerald-300' : 'text-[#e7c86b]'}`}>
+                      {pushEnabled ? 'Notifications push actives' : 'Notifications push désactivées'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleEnablePush}
+                    disabled={pushBusy}
+                    className="px-3 py-1.5 rounded-lg gold-btn text-[11px] font-extrabold shrink-0 disabled:opacity-50"
+                  >
+                    {pushBusy ? '...' : pushEnabled ? 'Resync' : 'Activer'}
+                  </button>
+                </div>
                 <div className="space-y-2 text-xs">
                   {[
                     { key: 'task', label: 'Tâches & preuves' },
@@ -1095,15 +1111,17 @@
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleEnablePush}
-                  disabled={pushBusy}
-                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold transition ${pushEnabled ? 'bg-emerald-950/80 border border-emerald-600/50 text-emerald-300' : 'gold-btn'}`}
-                  title="Activer les notifications push Android"
-                >
-                  {pushBusy ? '...' : pushEnabled ? 'Push OK' : 'Activer push'}
-                </button>
+                {!pushEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleEnablePush}
+                    disabled={pushBusy}
+                    className="px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold transition gold-btn"
+                    title="Activer les notifications push Android"
+                  >
+                    {pushBusy ? '...' : 'Activer push'}
+                  </button>
+                )}
                 {isGoddess && currentUser.invite_code && (
                   <button type="button" onClick={copyInviteCode} className="px-2 py-1.5 rounded-xl bg-[#14120c] hover:bg-[#1f1b10] border border-[#d4af37]/45 text-[10px] font-mono font-bold text-[#e7c86b] flex items-center gap-1 transition" title="Copier le code d'invitation">
                     <span>{currentUser.invite_code}</span><Icons.Copy className="w-3 h-3 text-[#c7bea9]" />
