@@ -202,6 +202,7 @@
       EyeOff: ({ className }) => <SvgIcon className={className}><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></SvgIcon>,
       MinusCircle: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></SvgIcon>,
       X: ({ className }) => <SvgIcon className={className}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></SvgIcon>,
+      Settings: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></SvgIcon>,
     };
 
     const px = (cx, r, a) => cx + r * Math.cos(a);
@@ -301,6 +302,21 @@
       const [goddessSubTab, setGoddessSubTab] = useState('payments');
       const [toast, setToast] = useState(null);
       const [notifOpen, setNotifOpen] = useState(false);
+      const [notifSettingsOpen, setNotifSettingsOpen] = useState(false);
+      const [notifPrefs, setNotifPrefs] = useState(() => {
+        try {
+          return {
+            task: true,
+            punishment: true,
+            reward: true,
+            payment: true,
+            points: true,
+            ...JSON.parse(localStorage.getItem('regence_notif_prefs_v1') || '{}'),
+          };
+        } catch {
+          return { task: true, punishment: true, reward: true, payment: true, points: true };
+        }
+      });
       const [authTab, setAuthTab] = useState('login');
       const [authError, setAuthError] = useState('');
       const [authSuccess, setAuthSuccess] = useState('');
@@ -340,6 +356,24 @@
         if (error) { showToast('Erreur : ' + error.message); return false; }
         if (successMsg) showToast(successMsg);
         return true;
+      };
+
+      const syncNotifPrefsToSw = async (prefs) => {
+        if (!('serviceWorker' in navigator)) return;
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const target = reg.active || navigator.serviceWorker.controller;
+          target?.postMessage({ type: 'NOTIF_PREFS', prefs });
+        } catch (_) {}
+      };
+
+      const toggleNotifPref = (key) => {
+        setNotifPrefs((prev) => {
+          const next = { ...prev, [key]: !prev[key] };
+          try { localStorage.setItem('regence_notif_prefs_v1', JSON.stringify(next)); } catch (_) {}
+          syncNotifPrefsToSw(next);
+          return next;
+        });
       };
 
       const checkPushStatus = async () => {
@@ -385,6 +419,7 @@
           );
           if (error) throw error;
           setPushEnabled(true);
+          syncNotifPrefsToSw(notifPrefs);
           showToast('Notifications push activées !');
         } catch (err) {
           showToast('Erreur push : ' + (err?.message || err));
@@ -392,7 +427,7 @@
         setPushBusy(false);
       };
 
-      const sendPushToUser = async (targetUserId, title, body, url = './', tag = 'regence-notif') => {
+      const sendPushToUser = async (targetUserId, title, body, url = './', tag = 'regence-notif', category = 'system') => {
         if (!sb || !targetUserId) return;
         try {
           const { data: sData } = await sb.auth.getSession();
@@ -409,7 +444,7 @@
               'apikey': SUPABASE_KEY,
               'Authorization': `Bearer ${token}`,
             },
-            body: JSON.stringify({ target_user_id: targetUserId, title, body, url, tag }),
+            body: JSON.stringify({ target_user_id: targetUserId, title, body, url, tag, category }),
           });
           if (!res.ok) {
             const txt = await res.text().catch(() => '');
@@ -542,6 +577,7 @@
       useEffect(() => {
         if (!sb) { setLoading(false); return; }
         loadAllData(true);
+        syncNotifPrefsToSw(notifPrefs);
         const { data: { subscription } } = sb.auth.onAuthStateChange((event) => {
           if (event === 'SIGNED_OUT') { setCurrentUser(null); setPushEnabled(false); setLoading(false); }
         });
@@ -593,7 +629,7 @@
 
       const notify = async (targetUserId, message, type) => {
         await sb.from('notifications').insert({ target_user_id: targetUserId, message, type, date_label: todayIso() });
-        await sendPushToUser(targetUserId, 'Régence', message, './', `regence-${type}`);
+        await sendPushToUser(targetUserId, 'Régence', message, './', `regence-${type}`, type);
       };
       const handleMarkAllRead = async () => {
         if (!currentUser) return;
@@ -645,7 +681,7 @@
       };
       const handleLogout = async () => {
         await sb.auth.signOut();
-        setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setActiveTab('home');
+        setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home');
       };
       const handleLinkDog = async (e) => {
         e.preventDefault();
@@ -968,6 +1004,41 @@
             </div>
           )}
 
+          {notifSettingsOpen && (
+            <div onClick={() => setNotifSettingsOpen(false)} className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-[#111114] border border-[#d4af37]/50 p-5 space-y-4 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-editorial text-xl font-bold gold-text">Préférences notifications</h2>
+                  <button type="button" onClick={() => setNotifSettingsOpen(false)} className="p-1 rounded-lg text-[#9e947f] hover:text-[#f7f3e8]">
+                    <Icons.X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="space-y-2 text-xs">
+                  {[
+                    { key: 'task', label: 'Tâches & preuves' },
+                    { key: 'punishment', label: 'Punitions & roue' },
+                    { key: 'reward', label: 'Récompenses / Achats' },
+                    { key: 'payment', label: 'Paiements & tributs' },
+                    { key: 'points', label: 'Retraits de points' },
+                  ].map((item) => (
+                    <label key={item.key} className="flex items-center justify-between p-3 rounded-xl bg-[#070708] border border-[#2c2518] cursor-pointer">
+                      <span className="text-[#f7f3e8] font-medium">{item.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(notifPrefs[item.key])}
+                        onChange={() => toggleNotifPref(item.key)}
+                        className="w-4 h-4 accent-[#d4af37]"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <button type="button" onClick={() => setNotifSettingsOpen(false)} className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">
+                  Fermer
+                </button>
+              </div>
+            </div>
+          )}
+
           <header className="bg-[#0b0b0d]/95 border-b border-[#2c2518] sticky top-0 z-30 backdrop-blur-md ios-safe-top">
             <div className="max-w-xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -999,6 +1070,9 @@
                 <button type="button" onClick={() => setNotifOpen((v) => !v)} className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition ${notifOpen ? 'bg-[#1f1b10] border-[#d4af37] text-[#e7c86b]' : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b]'}`} title="Notifications" aria-label="Notifications">
                   <Icons.Bell className="w-4 h-4" />
                   {unreadNotificationsCount > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}</span>}
+                </button>
+                <button type="button" onClick={() => setNotifSettingsOpen(true)} className={`w-9 h-9 rounded-xl border flex items-center justify-center transition ${notifSettingsOpen ? 'bg-[#1f1b10] border-[#d4af37] text-[#e7c86b]' : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b]'}`} title="Paramètres des notifications" aria-label="Paramètres des notifications">
+                  <Icons.Settings className="w-4 h-4" />
                 </button>
                 <button onClick={handleLogout} className="w-9 h-9 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] flex items-center justify-center hover:text-rose-300 transition" title="Déconnexion"><Icons.LogOut className="w-4 h-4" /></button>
               </div>
