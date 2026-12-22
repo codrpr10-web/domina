@@ -125,6 +125,31 @@
       }
       return false;
     };
+    const TASK_STATUS_ORDER = {
+      pending: 0,
+      rejected: 1,
+      submitted: 2,
+      missed: 3,
+      validated: 4,
+    };
+    const sortTasksTodoFirst = (tasks) => [...(tasks || [])].sort((a, b) => {
+      const rankA = TASK_STATUS_ORDER[a.status] ?? 1;
+      const rankB = TASK_STATUS_ORDER[b.status] ?? 1;
+      if (rankA !== rankB) return rankA - rankB;
+
+      const overA = a.is_overdue || isTaskPastDeadline(a) ? 1 : 0;
+      const overB = b.is_overdue || isTaskPastDeadline(b) ? 1 : 0;
+      if (overA !== overB) return overB - overA;
+
+      const dateCmp = String(b.date_label || '').localeCompare(String(a.date_label || ''));
+      if (dateCmp !== 0) return dateCmp;
+
+      const deadlineA = a.deadline_time || '99:99';
+      const deadlineB = b.deadline_time || '99:99';
+      if (deadlineA !== deadlineB) return deadlineA.localeCompare(deadlineB);
+
+      return String(a.title_snapshot || '').localeCompare(String(b.title_snapshot || ''), 'fr');
+    });
     const formatFrequency = (tpl) => {
       if (!tpl) return '';
       if (tpl.frequency === 'once') return 'Une seule fois';
@@ -598,7 +623,10 @@
       const effectiveWheelDogId = myDogs.some((d) => d.id === wheelTargetDogId) ? wheelTargetDogId : (myDogs[0]?.id || '');
       const effectivePaymentDogId = myDogs.some((d) => d.id === newPayment.dogId) ? newPayment.dogId : (myDogs[0]?.id || '');
       const activeWheel = wheels.find((w) => w.id === selectedWheelId) || wheels.find((w) => w.is_default) || wheels[0];
-      const visibleTasks = isGoddess ? taskInstances : taskInstances.filter((t) => t.dog_id === currentUser?.id);
+      const visibleTasks = useMemo(
+        () => sortTasksTodoFirst(isGoddess ? taskInstances : taskInstances.filter((t) => t.dog_id === currentUser?.id)),
+        [isGoddess, taskInstances, currentUser?.id]
+      );
       const visibleRedemptions = isGoddess ? redemptions : redemptions.filter((r) => r.dog_id === currentUser?.id);
       const visiblePunishments = isGoddess ? punishmentLogs : punishmentLogs.filter((l) => l.dog_id === currentUser?.id);
       const visiblePayments = isGoddess ? payments : payments.filter((p) => p.dog_id === currentUser?.id);
