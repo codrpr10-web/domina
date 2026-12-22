@@ -571,8 +571,21 @@
             syncLock.current = true;
             const today = todayIso();
             let changed = false;
-            const overdueIds = instances.filter((i) => i.status === 'pending' && i.date_label < today && !i.is_overdue).map((i) => i.id);
-            if (overdueIds.length > 0) { await sb.from('task_instances').update({ is_overdue: true }).in('id', overdueIds); changed = true; }
+            const overdueInstances = instances.filter((i) => i.status === 'pending' && i.date_label < today && !i.is_overdue);
+            const overdueIds = overdueInstances.map((i) => i.id);
+            if (overdueIds.length > 0) {
+              await sb.from('task_instances').update({ is_overdue: true }).in('id', overdueIds);
+              changed = true;
+              const existingNotifs = nRes.data || [];
+              for (const inst of overdueInstances) {
+                const dog = dogsList.find((u) => u.id === inst.dog_id);
+                const alertMsg = `Tâche non effectuée à temps : "${inst.title_snapshot}" (${dog?.username || 'Chien'}, ${inst.date_label} ${inst.deadline_time}).`;
+                const alreadyExists = existingNotifs.some((n) => !n.is_read && n.type === 'task' && n.message === alertMsg);
+                if (!alreadyExists) {
+                  await notify(gId, alertMsg, 'task');
+                }
+              }
+            }
             const toInsert = [];
             templates.forEach((tpl) => {
               if (shouldGenerateOnDate(tpl, today)) {
@@ -773,22 +786,23 @@
         const { inst, reasonLabel } = penaltyModal;
         const reasonFull = `${reasonLabel} : ${inst.title_snapshot}`;
         if (choice === 'none') {
-          const ok = await runSb(sb.from('task_instances').update({ status: 'missed' }).eq('id', inst.id), 'Choix enregistré : aucune punition.');
+          const ok = await runSb(sb.from('task_instances').update({ status: 'missed', is_overdue: false }).eq('id', inst.id), 'Choix enregistré : aucune punition.');
           if (!ok) return;
+          await sb.from('notifications').update({ is_read: true }).eq('target_user_id', goddessId).eq('is_read', false).ilike('message', `%${inst.title_snapshot}%`);
           await notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de ne rien faire.`, 'punishment');
           setPenaltyModal(null); loadAllData(false); return;
         }
         if (choice === 'preset') {
           const clean = (customPresetText || '').trim();
           if (!clean) return showToast('Saisissez une punition prédéfinie.');
-          const ok = await runSb(sb.from('task_instances').update({ status: 'rejected' }).eq('id', inst.id));
+          const ok = await runSb(sb.from('task_instances').update({ status: 'rejected', is_overdue: false }).eq('id', inst.id));
           if (!ok) return;
           await sb.from('punishment_logs').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_name: 'Prédéfinie', result: clean, reason: reasonFull, date_label: todayIso(), status: 'pending' });
           await notify(inst.dog_id, `${reasonFull} — la Déesse a choisi une punition prédéfinie : ${clean}.`, 'punishment');
           setPenaltyModal(null); showToast('Punition prédéfinie envoyée au chien.'); loadAllData(false); return;
         }
         const defWheel = wheels.find((w) => w.is_default) || wheels[0];
-        const ok = await runSb(sb.from('task_instances').update({ status: 'rejected' }).eq('id', inst.id));
+        const ok = await runSb(sb.from('task_instances').update({ status: 'rejected', is_overdue: false }).eq('id', inst.id));
         if (!ok) return;
         await sb.from('pending_wheel_spins').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_id: defWheel?.id || null, reason: reasonFull });
         await notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de tourner la roue. Résultat à venir.`, 'punishment');
@@ -822,7 +836,7 @@
       };
       const handleValidateTaskProof = async (inst) => {
         const dog = myDogs.find((d) => d.id === inst.dog_id);
-        const ok = await runSb(sb.from('task_instances').update({ status: 'validated' }).eq('id', inst.id));
+        const ok = await runSb(sb.from('task_instances').update({ status: 'validated', is_overdue: false }).eq('id', inst.id));
         if (!ok) return;
         await sb.from('profiles').update({ points: (dog?.points || 0) + inst.points_snapshot }).eq('id', inst.dog_id);
         await notify(inst.dog_id, `Tâche validée ! +${inst.points_snapshot} pts reçus.`, 'task');
