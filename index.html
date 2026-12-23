@@ -1281,18 +1281,25 @@
           setUnlinkError(msg); showToast(msg); setRemovingDog(false);
         }
       };
+
+      // RPC 1 : Retrait de points sécurisé côté serveur
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
         const pts = Math.floor(Number(amountRaw));
         const dog = myDogs.find((d) => d.id === dogId);
         if (!dog || !pts || pts <= 0) return showToast('Montant invalide.');
-        if ((dog.points || 0) <= 0) return showToast(`${dog.username} a déjà 0 point.`);
-        const nextPts = Math.max(0, (dog.points || 0) - pts);
-        const removed = (dog.points || 0) - nextPts;
-        const ok = await runSb(sb.from('profiles').update({ points: nextPts }).eq('id', dogId), `-${removed} pts retirés à ${dog.username}.`);
-        if (!ok) return;
-        await notify(dogId, `La Déesse vous a retiré ${removed} points (${reasonText.trim() || 'Sanction'}). Solde : ${nextPts} pts.`, 'points');
+        const cleanReason = reasonText.trim() || 'Sanction';
+        const { data, error } = await sb.rpc('deduct_dog_points', {
+          p_dog_id: dogId,
+          p_points: pts,
+          p_reason: cleanReason,
+        });
+        if (error) return showToast('Erreur : ' + error.message);
+        const newBalance = data?.new_balance ?? Math.max(0, (dog.points || 0) - pts);
+        await notify(dogId, `La Déesse vous a retiré ${pts} points (${cleanReason}). Solde : ${newBalance} pts.`, 'points');
+        showToast(`-${pts} pts retirés à ${dog.username}.`);
         loadAllData(false);
       };
+
       const handleCreateTask = async (e) => {
         e.preventDefault();
         if (newTask.frequency === 'weekly' && newTask.daysOfWeek.length === 0) return showToast('Choisissez au moins un jour.');
@@ -1417,29 +1424,38 @@
           setTaskBusyMap((p) => { const n = { ...p }; delete n[inst.id]; return n; });
         }
       };
+
+      // RPC 2 : Validation de preuve idempotente côté serveur
       const handleValidateTaskProof = async (inst) => {
-        const dog = myDogs.find((d) => d.id === inst.dog_id);
         setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
         setTaskBusyMap((p) => ({ ...p, [inst.id]: 'validating' }));
         try {
-          const { error } = await sb.from('task_instances').update({ status: 'validated', is_overdue: false }).eq('id', inst.id);
+          const { data, error } = await sb.rpc('validate_task_proof', {
+            p_task_id: inst.id,
+            p_decision: 'validated',
+          });
           if (error) { setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message })); return; }
-          await sb.from('profiles').update({ points: (dog?.points || 0) + inst.points_snapshot }).eq('id', inst.dog_id);
-          await notify(inst.dog_id, `Tâche validée ! +${inst.points_snapshot} pts reçus.`, 'task');
+          if (data?.already_done) {
+            showToast('Preuve déjà validée.');
+          } else {
+            await notify(inst.dog_id, `Tâche validée ! +${inst.points_snapshot} pts reçus.`, 'task');
+          }
           await loadAllData(false);
         } finally {
           setTaskBusyMap((p) => { const n = { ...p }; delete n[inst.id]; return n; });
         }
       };
+
+      // RPC 3 : Achat de récompense atomique côté serveur
       const handleBuyReward = async (r) => {
         if ((currentUser.points || 0) < r.cost) return showToast('Points insuffisants !');
-        const ok = await runSb(sb.from('profiles').update({ points: currentUser.points - r.cost }).eq('id', currentUser.id));
-        if (!ok) return;
-        await sb.from('reward_redemptions').insert({ goddess_id: goddessId, dog_id: currentUser.id, reward_title: r.title, cost: r.cost, date_label: todayIso(), status: 'pending' });
+        const { error } = await sb.rpc('redeem_reward', { p_reward_id: r.id });
+        if (error) return showToast('Erreur : ' + error.message);
         await notify(goddessId, `${currentUser.username} a acheté : ${r.title} (${r.cost} pts)`, 'reward');
         showToast('Récompense achetée ! La Déesse est notifiée.');
         loadAllData(false);
       };
+
       const handleGoddessWheelResult = async (resultLabel) => {
         const ps = pendingSpins.find((p) => p.dog_id === effectiveWheelDogId) || pendingSpins[0];
         const targetId = ps ? ps.dog_id : effectiveWheelDogId;
@@ -1816,7 +1832,6 @@
                   <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Envies prio.</div><div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">{urgentWishlistCount}</div></div>
                 </div>
 
-                {/* VUE MULTI-CHIENS PAR PRIORITÉ : À TRAITER MAINTENANT */}
                 <section className="space-y-3">
                   <SectionHeader
                     icon={Icons.Alert}
