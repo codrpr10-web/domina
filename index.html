@@ -417,6 +417,10 @@
           .eq('id', tpl.id);
         if (tplErr) return showToast('Erreur suppression règle : ' + tplErr.message);
 
+        // Disparition immédiate dans l'UI locale (y compris tâches non réalisées)
+        setTaskInstances((prev) => prev.filter((inst) => inst.template_id !== tpl.id));
+        setTaskTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
+
         showToast('Règle et tâches associées supprimées.');
         loadAllData(false);
       };
@@ -599,44 +603,47 @@
 
           if (isG && runDailySync && !syncLock.current && dogsList.length > 0) {
             syncLock.current = true;
-            const today = todayIso();
-            let changed = false;
-            const expiredNextDayInstances = instances.filter((i) => i.status === 'pending' && i.date_label < today);
-            const expiredIds = expiredNextDayInstances.map((i) => i.id);
-            if (expiredIds.length > 0) {
-              await sb.from('task_instances').update({ status: 'missed', is_overdue: true }).in('id', expiredIds);
-              changed = true;
-              const existingNotifs = nRes.data || [];
-              for (const inst of expiredNextDayInstances) {
-                const dog = dogsList.find((u) => u.id === inst.dog_id);
-                const alertMsg = `Tâche non réalisée à temps : "${inst.title_snapshot}" (${dog?.username || 'Chien'}, ${inst.date_label}).`;
-                if (!existingNotifs.some((n) => !n.is_read && n.type === 'task' && n.message === alertMsg)) {
-                  await notify(gId, alertMsg, 'task');
+            try {
+              const today = todayIso();
+              let changed = false;
+              const expiredNextDayInstances = instances.filter((i) => i.status === 'pending' && i.date_label < today);
+              const expiredIds = expiredNextDayInstances.map((i) => i.id);
+              if (expiredIds.length > 0) {
+                await sb.from('task_instances').update({ status: 'missed', is_overdue: true }).in('id', expiredIds);
+                changed = true;
+                const existingNotifs = nRes.data || [];
+                for (const inst of expiredNextDayInstances) {
+                  const dog = dogsList.find((u) => u.id === inst.dog_id);
+                  const alertMsg = `Tâche non réalisée à temps : "${inst.title_snapshot}" (${dog?.username || 'Chien'}, ${inst.date_label}).`;
+                  if (!existingNotifs.some((n) => !n.is_read && n.type === 'task' && n.message === alertMsg)) {
+                    await notify(gId, alertMsg, 'task');
+                  }
                 }
               }
-            }
-            const toInsert = [];
-            templates.forEach((tpl) => {
-              if (shouldGenerateOnDate(tpl, today)) {
-                const targets = tpl.assigned_dog_id ? dogsList.filter((d) => d.id === tpl.assigned_dog_id) : dogsList;
-                targets.forEach((d) => {
-                  if (!instances.some((i) => i.template_id === tpl.id && i.dog_id === d.id && i.date_label === today)) {
-                    toInsert.push({
-                      template_id: tpl.id, goddess_id: gId, dog_id: d.id,
-                      title_snapshot: tpl.title, description_snapshot: tpl.description,
-                      points_snapshot: tpl.points_reward, frequency_snapshot: formatFrequency(tpl),
-                      date_label: today, deadline_time: tpl.deadline_time, status: 'pending', is_overdue: false
-                    });
-                  }
-                });
+              const toInsert = [];
+              templates.forEach((tpl) => {
+                if (shouldGenerateOnDate(tpl, today)) {
+                  const targets = tpl.assigned_dog_id ? dogsList.filter((d) => d.id === tpl.assigned_dog_id) : dogsList;
+                  targets.forEach((d) => {
+                    if (!instances.some((i) => i.template_id === tpl.id && i.dog_id === d.id && i.date_label === today)) {
+                      toInsert.push({
+                        template_id: tpl.id, goddess_id: gId, dog_id: d.id,
+                        title_snapshot: tpl.title, description_snapshot: tpl.description,
+                        points_snapshot: tpl.points_reward, frequency_snapshot: formatFrequency(tpl),
+                        date_label: today, deadline_time: tpl.deadline_time, status: 'pending', is_overdue: false
+                      });
+                    }
+                  });
+                }
+              });
+              if (toInsert.length > 0) { await sb.from('task_instances').insert(toInsert); changed = true; }
+              if (changed) {
+                loadInFlightRef.current = false;
+                await loadAllData(false, session);
+                return;
               }
-            });
-            if (toInsert.length > 0) { await sb.from('task_instances').insert(toInsert); changed = true; }
-            syncLock.current = false;
-            if (changed) {
-              loadInFlightRef.current = false;
-              await loadAllData(false, session);
-              return;
+            } finally {
+              syncLock.current = false;
             }
           }
         } catch (err) {
@@ -673,16 +680,29 @@
         let debounceTimer = null;
         const scheduleReload = () => {
           if (debounceTimer) clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(() => loadAllData(false), 250);
+          debounceTimer = setTimeout(() => loadAllData(false), 150);
         };
 
-        const gTables = ['task_instances', 'punishment_logs', 'pending_wheel_spins', 'reward_redemptions', 'payments'];
+        const gTables = ['punishment_logs', 'pending_wheel_spins', 'reward_redemptions', 'payments'];
         const channels = gTables.map((tbl) =>
           sb
             .channel(`rt-${tbl}-${gId}`)
             .on('postgres_changes', { event: '*', schema: 'public', table: tbl, filter: `goddess_id=eq.${gId}` }, scheduleReload)
             .subscribe()
         );
+
+        const taskInstancesChannel = sb
+          .channel(`rt-task_instances-${gId}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'task_instances' }, (payload) => {
+            const row = payload.new || payload.old;
+            if (!row?.goddess_id || row.goddess_id === gId) {
+              if (payload.eventType === 'DELETE' && payload.old?.id) {
+                setTaskInstances((prev) => prev.filter((inst) => inst.id !== payload.old.id));
+              }
+              scheduleReload();
+            }
+          })
+          .subscribe();
 
         const notifChannel = sb
           .channel(`rt-notifications-${currentUser.id}`)
@@ -692,6 +712,7 @@
         return () => {
           if (debounceTimer) clearTimeout(debounceTimer);
           channels.forEach((ch) => sb.removeChannel(ch));
+          sb.removeChannel(taskInstancesChannel);
           sb.removeChannel(notifChannel);
         };
       }, [currentUser?.id, currentUser?.role, currentUser?.linked_goddess_id]);
