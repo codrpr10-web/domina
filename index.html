@@ -93,6 +93,8 @@
       const s = String(val ?? '').replace(/"/g, '""');
       return /[;"\n\r]/.test(s) ? `"${s}"` : s;
     };
+    const normalizeExternalKey = (payerName) => ((payerName || '').trim() || 'Autre').toLowerCase();
+
     const getOccurrenceInfo = (dateStr, recurrence = 'none') => {
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const base = new Date(dateStr + 'T12:00:00'); base.setHours(0, 0, 0, 0);
@@ -362,7 +364,7 @@
       const [lightboxUrl, setLightboxUrl] = useState(null);
       const [newReward, setNewReward] = useState({ title: '', cost: 100, description: '' });
       const [newDate, setNewDate] = useState({ title: '', date: '', note: '', recurrence: 'none' });
-      const [newPayment, setNewPayment] = useState({ dogId: '', amount: '', method: '', note: '' });
+      const [newPayment, setNewPayment] = useState({ dogId: '', externalName: '', amount: '', method: '', note: '' });
       const [pointsAdjust, setPointsAdjust] = useState({ dogId: '', amount: '', reason: '' });
       const [selectedWheelId, setSelectedWheelId] = useState('');
       const selectedWheelIdRef = useRef('');
@@ -387,24 +389,13 @@
         return true;
       };
 
-      const openRemoveDogModal = (dog) => {
-        setUnlinkError('');
-        setDogToRemove(dog);
-      };
-
-      const closeRemoveDogModal = () => {
-        if (removingDog) return;
-        setUnlinkError('');
-        setDogToRemove(null);
-      };
+      const openRemoveDogModal = (dog) => { setUnlinkError(''); setDogToRemove(dog); };
+      const closeRemoveDogModal = () => { if (removingDog) return; setUnlinkError(''); setDogToRemove(null); };
 
       useEffect(() => {
         if (!dogToRemove) return;
         const onKeyDown = (e) => {
-          if (e.key === 'Escape' && !removingDog) {
-            setUnlinkError('');
-            setDogToRemove(null);
-          }
+          if (e.key === 'Escape' && !removingDog) { setUnlinkError(''); setDogToRemove(null); }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
@@ -485,10 +476,7 @@
 
       const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null) => {
         if (!sb) { setLoading(false); return; }
-        if (loadInFlightRef.current) {
-          loadQueuedRef.current = true;
-          return;
-        }
+        if (loadInFlightRef.current) { loadQueuedRef.current = true; return; }
         loadInFlightRef.current = true;
         try {
           let session = passedSession;
@@ -624,10 +612,7 @@
         }
         setLoading(false);
         loadInFlightRef.current = false;
-        if (loadQueuedRef.current) {
-          loadQueuedRef.current = false;
-          loadAllData(false);
-        }
+        if (loadQueuedRef.current) { loadQueuedRef.current = false; loadAllData(false); }
       };
 
       const handleManualRefresh = async () => {
@@ -648,7 +633,6 @@
         return () => { subscription.unsubscribe(); clearInterval(timer); };
       }, []);
 
-      // Temps réel Supabase (postgres_changes) ciblé
       useEffect(() => {
         if (!sb || !currentUser) return;
         const gId = currentUser.role === 'goddess' ? currentUser.id : currentUser.linked_goddess_id;
@@ -691,7 +675,9 @@
       const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
       const effectivePointsDogId = myDogs.some((d) => d.id === pointsAdjust.dogId) ? pointsAdjust.dogId : (myDogs[0]?.id || '');
       const effectiveWheelDogId = myDogs.some((d) => d.id === wheelTargetDogId) ? wheelTargetDogId : (myDogs[0]?.id || '');
-      const effectivePaymentDogId = myDogs.some((d) => d.id === newPayment.dogId) ? newPayment.dogId : (myDogs[0]?.id || '');
+      const effectivePaymentDogId = newPayment.dogId === '__other__'
+        ? '__other__'
+        : (myDogs.some((d) => d.id === newPayment.dogId) ? newPayment.dogId : (myDogs[0]?.id || (isGoddess ? '__other__' : '')));
       const activeWheel = wheels.find((w) => w.id === selectedWheelId) || wheels.find((w) => w.is_default) || wheels[0];
       const visibleTasks = useMemo(
         () => sortTasksTodoFirst(isGoddess ? taskInstances : taskInstances.filter((t) => t.dog_id === currentUser?.id)),
@@ -730,17 +716,58 @@
       const accounting = useMemo(() => {
         const validated = payments.filter((p) => p.status === 'validated');
         const total = validated.reduce((acc, p) => acc + Number(p.amount), 0);
-        const byDog = myDogs.map((d) => ({ ...d, total: validated.filter((p) => p.dog_id === d.id).reduce((a, p) => a + Number(p.amount), 0) })).sort((a, b) => b.total - a.total);
+
+        const byDog = myDogs.map((d) => ({
+          ...d,
+          total: validated.filter((p) => p.dog_id === d.id).reduce((a, p) => a + Number(p.amount), 0),
+        }));
+
+        const externalMap = new Map();
+        validated
+          .filter((p) => !p.dog_id)
+          .forEach((p) => {
+            const label = (p.payer_name || '').trim() || 'Autre';
+            const key = normalizeExternalKey(label);
+            const current = externalMap.get(key) || {
+              id: `ext_${key}`,
+              username: label,
+              points: 0,
+              total: 0,
+              isExternal: true,
+            };
+            current.total += Number(p.amount) || 0;
+            externalMap.set(key, current);
+          });
+
+        const merged = [...byDog, ...externalMap.values()].sort((a, b) => b.total - a.total);
+
         const monthMap = {};
-        validated.forEach((p) => { const k = p.paid_at.slice(0, 7); monthMap[k] = (monthMap[k] || 0) + Number(p.amount); });
-        const byMonth = Object.entries(monthMap).sort(([a], [b]) => a.localeCompare(b)).map(([month, sum]) => ({ month, sum }));
-        return { total, byDog, byMonth };
+        validated.forEach((p) => {
+          const k = p.paid_at.slice(0, 7);
+          monthMap[k] = (monthMap[k] || 0) + Number(p.amount);
+        });
+        const byMonth = Object.entries(monthMap)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([month, sum]) => ({ month, sum }));
+
+        return { total, byDog: merged, byMonth };
       }, [payments, myDogs]);
+
+      const externalContributors = useMemo(
+        () => accounting.byDog.filter((d) => d.isExternal),
+        [accounting.byDog]
+      );
 
       const filteredValidatedPayments = useMemo(() => {
         return payments.filter((p) => {
           if (p.status !== 'validated') return false;
-          if (csvDogFilter !== 'all' && p.dog_id !== csvDogFilter) return false;
+          if (csvDogFilter === '__other__' && p.dog_id) return false;
+          if (csvDogFilter.startsWith('ext_')) {
+            const key = csvDogFilter.slice(4);
+            if (p.dog_id || normalizeExternalKey(p.payer_name) !== key) return false;
+          } else if (csvDogFilter !== 'all' && csvDogFilter !== '__other__' && p.dog_id !== csvDogFilter) {
+            return false;
+          }
           if (csvFromDate && String(p.paid_at || '') < csvFromDate) return false;
           if (csvToDate && String(p.paid_at || '') > csvToDate) return false;
           return true;
@@ -750,10 +777,10 @@
       const handleExportPaymentsCsv = () => {
         if (filteredValidatedPayments.length === 0) return showToast('Aucun tribut validé sur ces filtres.');
         const dogNameById = Object.fromEntries(myDogs.map((d) => [d.id, d.username]));
-        const header = ['Date', 'Chien', 'Montant (€)', 'Plateforme', 'Motif', 'Ajouté par'];
+        const header = ['Date', 'Payeur', 'Montant (€)', 'Plateforme', 'Motif', 'Ajouté par'];
         const rows = filteredValidatedPayments.map((p) => [
           p.paid_at || '',
-          dogNameById[p.dog_id] || p.dog_id || '',
+          dogNameById[p.dog_id] || p.payer_name || 'Autre',
           Number(p.amount || 0).toFixed(2).replace('.', ','),
           p.method || '',
           p.note || '',
@@ -836,16 +863,14 @@
       };
       const handleConfirmUnlinkDog = async () => {
         if (!dogToRemove || !isGoddess || removingDog) return;
-        setRemovingDog(true);
-        setUnlinkError('');
+        setRemovingDog(true); setUnlinkError('');
         try {
           const target = dogToRemove;
           let unlinked = false;
           let { data: rpcRes, error: rpcErr } = await sb.rpc('unlink_dog_from_goddess', { dog_id: target.id });
           if (rpcErr && /p_dog_id|target_dog_id|function|signature|argument/i.test(rpcErr.message || '')) {
             const retry = await sb.rpc('unlink_dog_from_goddess', { p_dog_id: target.id });
-            rpcRes = retry.data;
-            rpcErr = retry.error;
+            rpcRes = retry.data; rpcErr = retry.error;
           }
           if (!rpcErr && (rpcRes === null || rpcRes === undefined || rpcRes?.ok !== false)) {
             unlinked = true;
@@ -856,17 +881,13 @@
           }
           if (unlinked) {
             await notify(target.id, `Votre association avec ${currentUser.username} a été retirée.`, 'system');
-            setRemovingDog(false);
-            setDogToRemove(null);
-            setUnlinkError('');
+            setRemovingDog(false); setDogToRemove(null); setUnlinkError('');
             showToast(`${target.username} a été dissocié.`);
             await loadAllData(false);
           }
         } catch (err) {
           const msg = 'Erreur dissociation : ' + (err?.message || err);
-          setUnlinkError(msg);
-          showToast(msg);
-          setRemovingDog(false);
+          setUnlinkError(msg); showToast(msg); setRemovingDog(false);
         }
       };
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
@@ -1142,23 +1163,13 @@
           )}
 
           {dogToRemove && (
-            <div
-              onClick={closeRemoveDogModal}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="remove-dog-modal-title"
-              className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            >
+            <div onClick={closeRemoveDogModal} role="dialog" aria-modal="true" aria-labelledby="remove-dog-modal-title" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
               <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-[#111114] border border-rose-800/70 p-5 space-y-4 shadow-2xl">
                 <div id="remove-dog-modal-title" className="font-editorial text-2xl font-bold text-rose-200">Dissocier ce chien ?</div>
                 <p className="text-xs text-[#c7bea9] leading-relaxed">
                   Confirmez-vous le retrait de <strong className="text-[#f7f3e8]">{dogToRemove.username}</strong> de votre salon ? Son association et son solde de points seront réinitialisés.
                 </p>
-                {unlinkError && (
-                  <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">
-                    {unlinkError}
-                  </div>
-                )}
+                {unlinkError && <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">{unlinkError}</div>}
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
                   <button type="button" disabled={removingDog} onClick={closeRemoveDogModal} className="py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-bold text-[#c7bea9] disabled:opacity-50">Annuler</button>
                   <button type="button" disabled={removingDog} onClick={handleConfirmUnlinkDog} className="py-2.5 rounded-xl bg-rose-900/90 border border-rose-600/60 text-rose-100 text-xs font-extrabold disabled:opacity-50">{removingDog ? 'Retrait...' : 'Confirmer le retrait'}</button>
@@ -1185,14 +1196,7 @@
                         <div className="text-[11px] text-[#9e947f] font-semibold">Raccourcis (injection en 1 clic)</div>
                         <div className="flex flex-wrap gap-1.5">
                           {punishmentPresets.map((pr) => (
-                            <button
-                              key={pr.id}
-                              type="button"
-                              onClick={() => executePenaltyChoice('preset', pr.label)}
-                              className="px-3 py-1.5 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#f3e1a6] text-xs font-bold hover:bg-[#2b220f] transition"
-                            >
-                              {pr.label}
-                            </button>
+                            <button key={pr.id} type="button" onClick={() => executePenaltyChoice('preset', pr.label)} className="px-3 py-1.5 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#f3e1a6] text-xs font-bold hover:bg-[#2b220f] transition">{pr.label}</button>
                           ))}
                         </div>
                       </div>
@@ -1460,9 +1464,10 @@
                     <SectionHeader icon={Icons.CreditCard} iconClass="text-[#e7c86b]" title="Paiements à confirmer" count={pendingPaymentsCount} />
                     {visiblePayments.filter((p) => p.status === 'pending').map((p) => {
                       const dog = myDogs.find((u) => u.id === p.dog_id);
+                      const payerLabel = dog?.username || p.payer_name || 'Autre';
                       return (
                         <div key={p.id} className="p-4 rounded-2xl bg-[#111114] border border-[#d4af37]/45 flex items-center justify-between gap-3">
-                          <div><div className="font-bold text-sm text-[#e7c86b] tabular-nums">{p.amount} € <span className="text-[#c7bea9] font-normal">via {p.method}</span></div><div className="text-xs text-[#9e947f]">{dog?.username} • {p.note}</div></div>
+                          <div><div className="font-bold text-sm text-[#e7c86b] tabular-nums">{p.amount} € <span className="text-[#c7bea9] font-normal">via {p.method}</span></div><div className="text-xs text-[#9e947f]">{payerLabel} • {p.note}</div></div>
                           <div className="flex gap-2">
                             <button onClick={async () => { await runSb(sb.from('payments').update({ status: 'validated' }).eq('id', p.id), 'Paiement validé !'); loadAllData(false); }} className="p-2 rounded-xl bg-emerald-950/70 text-emerald-300"><Icons.Check className="w-4 h-4" /></button>
                             <button onClick={async () => { await runSb(sb.from('payments').update({ status: 'rejected' }).eq('id', p.id), 'Paiement refusé.'); loadAllData(false); }} className="p-2 rounded-xl bg-rose-950/70 text-rose-200"><Icons.XCircle className="w-4 h-4" /></button>
@@ -1795,7 +1800,7 @@
               </div>
             )}
 
-            {/* ROUE / PUNITIONS */}
+            {/* ROUE / PUNITIONS (sections inversées) */}
             {activeTab === 'wheel' && (
               <div className="space-y-6">
                 {isGoddess ? (
@@ -1870,15 +1875,63 @@
                       <h2 className="font-editorial text-2xl font-bold tracking-wide flex items-center gap-2"><Icons.TrendingUp className="w-5 h-5 text-[#e7c86b]" />Comptabilité</h2>
                     </div>
                     <div className="p-5 rounded-3xl bg-gradient-to-br from-[#261d09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/50"><div className="text-[11px] uppercase tracking-wider text-[#e7c86b]">Total cumulé validé</div><div className="text-4xl font-extrabold gold-text mt-1 tabular-nums">{accounting.total} €</div></div>
-                    <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3"><div className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Users className="w-4 h-4 text-[#e7c86b]" />Total par chien</div>{accounting.byDog.map((dog) => { const pct = accounting.total > 0 ? Math.round((dog.total / accounting.total) * 100) : 0; return <div key={dog.id} className="space-y-1"><div className="flex justify-between text-xs tabular-nums"><span className="font-semibold">{dog.username}</span><span className="text-[#e7c86b] font-bold">{dog.total} € ({pct}%)</span></div><div className="h-2 rounded-full bg-[#18181d] overflow-hidden"><div className="h-full gold-btn rounded-full" style={{ width: `${pct}%` }} /></div></div>; })}</div>
+                    <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3"><div className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Users className="w-4 h-4 text-[#e7c86b]" />Total par chien</div>{accounting.byDog.map((dog) => { const pct = accounting.total > 0 ? Math.round((dog.total / accounting.total) * 100) : 0; return <div key={dog.id} className="space-y-1"><div className="flex justify-between text-xs tabular-nums"><span className="font-semibold flex items-center gap-1.5"><span>{dog.username}</span>{dog.isExternal && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f190c] border border-[#d4af37]/35 text-[#e7c86b]">Autre</span>}</span><span className="text-[#e7c86b] font-bold">{dog.total} € ({pct}%)</span></div><div className="h-2 rounded-full bg-[#18181d] overflow-hidden"><div className="h-full gold-btn rounded-full" style={{ width: `${pct}%` }} /></div></div>; })}</div>
                     <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3"><div className="font-editorial font-bold text-xl">Total par mois</div><div className="grid grid-cols-3 gap-2">{accounting.byMonth.map((m) => <div key={m.month} className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] text-center"><div className="text-[11px] text-[#9e947f] tabular-nums">{m.month}</div><div className="text-base font-extrabold text-emerald-400 mt-0.5 tabular-nums">{m.sum} €</div></div>)}</div></div>
                   </div>
                 )}
 
-                <form onSubmit={async (e) => { e.preventDefault(); const amt = Number(newPayment.amount); if (!amt || amt <= 0) return; const dId = isGoddess ? effectivePaymentDogId : currentUser.id; await sb.from('payments').insert({ goddess_id: goddessId, dog_id: dId, amount: amt, method: newPayment.method.trim() || 'Autre', note: newPayment.note || 'Tribut', paid_at: todayIso(), status: isGoddess ? 'validated' : 'pending', added_by: isGoddess ? 'goddess' : 'dog' }); if (!isGoddess) await notify(goddessId, `${currentUser.username} a déclaré un tribut de ${amt} €.`, 'payment'); setNewPayment({ ...newPayment, amount: '', method: '', note: '' }); showToast(isGoddess ? 'Paiement validé.' : 'Paiement déclaré.'); loadAllData(false); }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const amt = Number(newPayment.amount);
+                    if (!amt || amt <= 0) return;
+                    const isExternal = isGoddess && effectivePaymentDogId === '__other__';
+                    const externalName = (newPayment.externalName || '').trim();
+                    if (isExternal && !externalName) return showToast('Entrez un nom ou pseudo.');
+                    const { error } = await sb.from('payments').insert({
+                      goddess_id: goddessId,
+                      dog_id: isExternal ? null : (isGoddess ? effectivePaymentDogId : currentUser.id),
+                      payer_name: isExternal ? externalName : null,
+                      amount: amt,
+                      method: newPayment.method.trim() || 'Autre',
+                      note: newPayment.note || 'Tribut',
+                      paid_at: todayIso(),
+                      status: isGoddess ? 'validated' : 'pending',
+                      added_by: isGoddess ? 'goddess' : 'dog'
+                    });
+                    if (error) return showToast('Erreur : ' + error.message);
+                    if (!isGoddess) await notify(goddessId, `${currentUser.username} a déclaré un tribut de ${amt} €.`, 'payment');
+                    setNewPayment({ ...newPayment, externalName: '', amount: '', method: '', note: '' });
+                    showToast(isGoddess ? 'Paiement validé.' : 'Paiement déclaré.');
+                    loadAllData(false);
+                  }}
+                  className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3"
+                >
                   <div className="font-editorial font-bold text-xl">{isGoddess ? 'Ajouter un paiement reçu' : 'Déclarer un paiement'}</div>
                   <div className="grid grid-cols-2 gap-2">
-                    {isGoddess && <select value={effectivePaymentDogId} onChange={(e) => setNewPayment({ ...newPayment, dogId: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select>}
+                    {isGoddess && (
+                      <>
+                        <select
+                          value={effectivePaymentDogId}
+                          onChange={(e) => setNewPayment({ ...newPayment, dogId: e.target.value, externalName: e.target.value === '__other__' ? newPayment.externalName : '' })}
+                          className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs"
+                        >
+                          {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
+                          <option value="__other__">Autre</option>
+                        </select>
+                        {effectivePaymentDogId === '__other__' && (
+                          <input
+                            type="text"
+                            required
+                            autoComplete="off"
+                            placeholder="Nom ou pseudo"
+                            value={newPayment.externalName || ''}
+                            onChange={(e) => setNewPayment({ ...newPayment, externalName: e.target.value })}
+                            className="col-span-2 bg-[#070708] border border-[#d4af37]/60 rounded-xl px-3 py-2.5 text-xs"
+                          />
+                        )}
+                      </>
+                    )}
                     <input type="number" required min="1" placeholder="Montant (€)" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs" />
                     <input type="text" placeholder="Plateforme" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs" />
                   </div>
@@ -1898,6 +1951,8 @@
                       <select value={csvDogFilter} onChange={(e) => setCsvDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
                         <option value="all">Tous les chiens</option>
                         {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
+                        {externalContributors.map((ext) => <option key={ext.id} value={ext.id}>{ext.username} (Autre)</option>)}
+                        <option value="__other__">Tous les Autre</option>
                       </select>
                       <input type="date" value={csvFromDate} onChange={(e) => setCsvFromDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" aria-label="Date début" />
                       <input type="date" value={csvToDate} onChange={(e) => setCsvToDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" aria-label="Date fin" />
@@ -1909,9 +1964,10 @@
                   <h3 className="text-sm font-bold text-[#9e947f]">Historique</h3>
                   {visiblePayments.map((p) => {
                     const dog = myDogs.find((u) => u.id === p.dog_id);
+                    const payerLabel = dog?.username || p.payer_name || 'Autre';
                     return (
                       <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
-                        <div><div className="text-sm font-bold tabular-nums">{p.amount} € <span className="text-xs font-normal text-[#9e947f]">• {p.method}</span></div><div className="text-xs text-[#9e947f] tabular-nums">{isGoddess && `${dog?.username} • `}{p.note} • {p.paid_at}</div></div>
+                        <div><div className="text-sm font-bold tabular-nums">{p.amount} € <span className="text-xs font-normal text-[#9e947f]">• {p.method}</span></div><div className="text-xs text-[#9e947f] tabular-nums">{isGoddess && `${payerLabel} • `}{p.note} • {p.paid_at}</div></div>
                         <div className="flex items-center gap-1.5">{p.status === 'pending' && isGoddess ? <><button onClick={async () => { await sb.from('payments').update({ status: 'validated' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-emerald-950/70 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await sb.from('payments').update({ status: 'rejected' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-rose-950/70 text-rose-200 text-xs font-bold">Refuser</button></> : <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'pending' ? 'bg-[#1f190c] text-[#e7c86b]' : 'bg-rose-950/70 text-rose-200'}`}>{p.status === 'validated' ? 'Validé' : p.status === 'pending' ? 'En attente' : 'Refusé'}</span>}</div>
                       </div>
                     );
