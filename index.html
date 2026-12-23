@@ -1,161 +1,3 @@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#070708" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Régence" />
-  <link rel="manifest" href="./manifest.json" />
-  <title>Régence</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <style>
-    :root {
-      --noir-bg: #070708;
-      --noir-surface: #111114;
-      --noir-surface-2: #18181d;
-      --noir-border: #2c261b;
-      --noir-gold: #d4af37;
-      --noir-gold-bright: #f0d475;
-    }
-    body {
-      background-color: var(--noir-bg);
-      color: #f5f2eb;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-text-size-adjust: 100%;
-    }
-    .font-editorial { font-family: 'Cormorant Garamond', Georgia, serif; letter-spacing: 0.02em; }
-    .gold-btn {
-      background: linear-gradient(135deg, #e7c86b 0%, #c89d2e 55%, #9f781c 100%);
-      color: #090806;
-    }
-    .gold-text {
-      background: linear-gradient(135deg, #f6e29c 0%, #d4af37 55%, #b38924 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .ios-safe-top { padding-top: env(safe-area-inset-top); }
-    .ios-safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-    input, select, textarea { min-width: 0; }
-    .tabular-nums { font-variant-numeric: tabular-nums; }
-    ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-thumb { background: #3b311d; border-radius: 9999px; }
-    @media (max-width: 768px) { input, select, textarea { font-size: 16px !important; } }
-  </style>
-</head>
-<body class="bg-[#070708] text-[#f5f2eb] min-h-[100dvh] antialiased">
-  <div id="root"></div>
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
-    }
-  </script>
-  <script type="text/babel">
-    const SUPABASE_URL = 'https://tihmxgsjrynxcfxzejyl.supabase.co'.trim();
-    const SUPABASE_KEY = 'sb_publishable_IuIuN1WpgxpMqs6Z6MYyRA_V6sQaR_r'.trim();
-    const VAPID_PUBLIC_KEY = 'BMB8P0M8b0-FWJaFr2v8DD3tC0fh6Puch7xtT-88bag0WF8XqesBcCy0pVNtXbIPyYO3j8W8SOvB6cGHaw0Y16c'.trim();
-    const PUSH_FUNCTION_NAME = 'smooth-endpoint';
-    const REMINDER_STORAGE_KEY = 'regence_rem_3h_v1';
-    const OFFLINE_QUEUE_KEY = 'regence_offline_queue_v1';
-
-    const { useState, useEffect, useMemo, useRef } = React;
-    const isConfigured = SUPABASE_URL.startsWith('http') && !SUPABASE_URL.includes('COLLEZ_VOTRE') && !SUPABASE_KEY.includes('COLLEZ_VOTRE');
-    const sb = isConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
-
-    const loadOfflineQueue = () => {
-      try {
-        const raw = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-        return Array.isArray(raw) ? raw : [];
-      } catch {
-        return [];
-      }
-    };
-
-    const saveOfflineQueue = (queue) => {
-      try {
-        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
-      } catch (_) {}
-    };
-
-    const isNetworkOrOfflineError = (err) => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
-      const msg = String(err?.message || err || '').toLowerCase();
-      return /failed to fetch|networkerror|load failed|offline|timeout|fetcherror|aborterror/i.test(msg);
-    };
-
-    const urlBase64ToUint8Array = (base64String) => {
-      const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-      const rawData = atob(base64);
-      return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
-    };
-
-    const DAYS_OF_WEEK = [
-      { id: 1, label: 'Lun' }, { id: 2, label: 'Mar' }, { id: 3, label: 'Mer' },
-      { id: 4, label: 'Jeu' }, { id: 5, label: 'Ven' }, { id: 6, label: 'Sam' }, { id: 0, label: 'Dim' }
-    ];
-    const todayIso = () => {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    };
-    const normalizeUrl = (u) => (!u ? '' : /^https?:\/\//i.test(u.trim()) ? u.trim() : 'https://' + u.trim());
-    const csvEscape = (val) => {
-      const s = String(val ?? '').replace(/"/g, '""');
-      return /[;"\n\r]/.test(s) ? `"${s}"` : s;
-    };
-    const normalizeExternalKey = (payerName) => ((payerName || '').trim() || 'Autre').toLowerCase();
-
-    const getDeadlineDateTime = (inst) => {
-      if (!inst?.date_label || !inst?.deadline_time) return null;
-      const [y, m, d] = String(inst.date_label).split('-').map(Number);
-      const [hh, mm] = String(inst.deadline_time).split(':').map(Number);
-      if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) return null;
-      return new Date(y, m - 1, d, hh, mm, 0, 0);
-    };
-
-    const getOccurrenceInfo = (dateStr, recurrence = 'none') => {
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const base = new Date(dateStr + 'T12:00:00'); base.setHours(0, 0, 0, 0);
-      if (recurrence === 'yearly') {
-        const month = base.getMonth(), day = base.getDate();
-        let next = new Date(today.getFullYear(), month, day); next.setHours(0, 0, 0, 0);
-        if (next < today) { next = new Date(today.getFullYear() + 1, month, day); next.setHours(0, 0, 0, 0); }
-        const days = Math.round((next - today) / 86400000);
-        return { days, nextIso: `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`, isPast: false };
-      }
-      if (recurrence === 'monthly') {
-        const day = base.getDate();
-        const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
-        let y = today.getFullYear(), m = today.getMonth();
-        let next = new Date(y, m, Math.min(day, daysInMonth(y, m))); next.setHours(0, 0, 0, 0);
-        if (next < today) { m += 1; if (m > 11) { m = 0; y += 1; } next = new Date(y, m, Math.min(day, daysInMonth(y, m))); next.setHours(0, 0, 0, 0); }
-        const days = Math.round((next - today) / 86400000);
-        return { days, nextIso: `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`, isPast: false };
-      }
-      const days = Math.ceil((base - today) / 86400000);
-      return { days, nextIso: dateStr, isPast: days < 0 };
-    };
-    const formatDateRecurrence = (recurrence) => (recurrence === 'yearly' ? 'Tous les ans' : recurrence === 'monthly' ? 'Tous les mois' : 'Ponctuelle');
-    const isTaskExpiredNextDay = (inst) => Boolean(inst && inst.status === 'pending' && inst.date_label && inst.date_label < todayIso());
-    const isTaskPastDeadline = (inst) => {
-      if (!inst || inst.status !== 'pending') return false;
-      const today = todayIso();
-      if (inst.date_label < today) return true;
-      if (inst.date_label === today && inst.deadline_time) {
-        const now = new Date();
         return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` > inst.deadline_time;
       }
       return false;
@@ -463,11 +305,16 @@
         const next = [...loadOfflineQueue(), item];
         saveOfflineQueue(next);
         setOfflineQueue(next);
-        showToast('Hors ligne : action mise en file (à renvoyer).');
+        showToast('Hors ligne : action mise en file (à renvoyer).', 2600);
       };
 
       const selectWheel = (id) => { selectedWheelIdRef.current = id; setSelectedWheelId(id); };
-      const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 3200); };
+      const toastTimerRef = useRef(null);
+      const showToast = (msg, durationMs = 3200) => {
+        setToast(msg);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), durationMs);
+      };
       const copyInviteCode = () => {
         if (!currentUser?.invite_code) return;
         navigator.clipboard?.writeText(currentUser.invite_code);
@@ -956,6 +803,7 @@
           document.removeEventListener('visibilitychange', onVisibility);
           subscription.unsubscribe();
           clearInterval(timer);
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         };
       }, []);
 
@@ -1403,6 +1251,31 @@
         }
       };
 
+      const callRpcFast = async (fnName, payload, timeoutMs = 3500) => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return { data: null, error: new Error('offline'), queuedFast: true };
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const req = sb.rpc(fnName, payload);
+          if (typeof req.abortSignal === 'function') {
+            req.abortSignal(controller.signal);
+          }
+          const res = await Promise.race([
+            req,
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('timeout')), timeoutMs)
+            ),
+          ]);
+          return res;
+        } catch (err) {
+          return { data: null, error: err };
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
       // RPC 1 : Retrait de points sécurisé côté serveur + repli hors ligne
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
         const pts = Math.floor(Number(amountRaw));
@@ -1417,7 +1290,7 @@
           return;
         }
 
-        const { data, error } = await sb.rpc('deduct_dog_points', payload);
+        const { data, error } = await callRpcFast('deduct_dog_points', payload, 3500);
         if (error) {
           if (isNetworkOrOfflineError(error)) {
             enqueueOfflineAction({ type: 'deduct_points', payload, meta: { dogId, message: fallbackMessage } });
@@ -1569,7 +1442,7 @@
             return;
           }
 
-          const { data, error } = await sb.rpc('validate_task_proof', payload);
+          const { data, error } = await callRpcFast('validate_task_proof', payload, 3500);
           if (error) {
             if (isNetworkOrOfflineError(error)) {
               enqueueOfflineAction({ type: 'validate_task', payload, meta });
@@ -1600,7 +1473,7 @@
           return;
         }
 
-        const { error } = await sb.rpc('redeem_reward', payload);
+        const { error } = await callRpcFast('redeem_reward', payload, 3500);
         if (error) {
           if (isNetworkOrOfflineError(error)) {
             enqueueOfflineAction({ type: 'redeem_reward', payload, meta });
@@ -2798,4 +2671,4 @@
     root.render(<App />);
   </script>
 </body>
-</html>
+</html
