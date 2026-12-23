@@ -66,10 +66,32 @@
     const VAPID_PUBLIC_KEY = 'BMB8P0M8b0-FWJaFr2v8DD3tC0fh6Puch7xtT-88bag0WF8XqesBcCy0pVNtXbIPyYO3j8W8SOvB6cGHaw0Y16c'.trim();
     const PUSH_FUNCTION_NAME = 'smooth-endpoint';
     const REMINDER_STORAGE_KEY = 'regence_rem_3h_v1';
+    const OFFLINE_QUEUE_KEY = 'regence_offline_queue_v1';
 
     const { useState, useEffect, useMemo, useRef } = React;
     const isConfigured = SUPABASE_URL.startsWith('http') && !SUPABASE_URL.includes('COLLEZ_VOTRE') && !SUPABASE_KEY.includes('COLLEZ_VOTRE');
     const sb = isConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+    const loadOfflineQueue = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+        return Array.isArray(raw) ? raw : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const saveOfflineQueue = (queue) => {
+      try {
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+      } catch (_) {}
+    };
+
+    const isNetworkOrOfflineError = (err) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+      const msg = String(err?.message || err || '').toLowerCase();
+      return /failed to fetch|networkerror|load failed|offline|timeout|fetcherror|aborterror/i.test(msg);
+    };
 
     const urlBase64ToUint8Array = (base64String) => {
       const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -336,6 +358,9 @@
           return [];
         }
       });
+      const [offlineQueue, setOfflineQueue] = useState(() => loadOfflineQueue());
+      const [isFlushingQueue, setIsFlushingQueue] = useState(false);
+      const flushingQueueRef = useRef(false);
       const [rewards, setRewards] = useState([]);
       const [redemptions, setRedemptions] = useState([]);
       const [wheels, setWheels] = useState([]);
@@ -427,6 +452,18 @@
           try { localStorage.setItem('regence_resolved_missed_v1', JSON.stringify(next)); } catch (_) {}
           return next;
         });
+      };
+
+      const enqueueOfflineAction = (action) => {
+        const item = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: new Date().toISOString(),
+          ...action,
+        };
+        const next = [...loadOfflineQueue(), item];
+        saveOfflineQueue(next);
+        setOfflineQueue(next);
+        showToast('Hors ligne : action mise en file (à renvoyer).');
       };
 
       const selectWheel = (id) => { selectedWheelIdRef.current = id; setSelectedWheelId(id); };
@@ -810,8 +847,65 @@
         }
       };
 
+      const flushOfflineQueue = async () => {
+        if (!sb || flushingQueueRef.current || !navigator.onLine) return;
+        const current = loadOfflineQueue();
+        if (!current.length) return;
+
+        flushingQueueRef.current = true;
+        setIsFlushingQueue(true);
+        const remaining = [];
+        let processedCount = 0;
+
+        try {
+          for (const item of current) {
+            let error = null;
+            try {
+              if (item.type === 'deduct_points') {
+                ({ error } = await sb.rpc('deduct_dog_points', item.payload));
+                if (!error && item.meta?.dogId && item.meta?.message) {
+                  await notify(item.meta.dogId, item.meta.message, 'points');
+                }
+              } else if (item.type === 'validate_task') {
+                ({ error } = await sb.rpc('validate_task_proof', item.payload));
+                if (!error && item.meta?.dogId && item.meta?.message) {
+                  await notify(item.meta.dogId, item.meta.message, 'task');
+                }
+              } else if (item.type === 'redeem_reward') {
+                ({ error } = await sb.rpc('redeem_reward', item.payload));
+                if (!error && item.meta?.goddessId && item.meta?.message) {
+                  await notify(item.meta.goddessId, item.meta.message, 'reward');
+                }
+              }
+            } catch (err) {
+              error = err;
+            }
+
+            if (error) {
+              remaining.push(item);
+            } else {
+              processedCount += 1;
+            }
+          }
+
+          saveOfflineQueue(remaining);
+          setOfflineQueue(remaining);
+
+          if (processedCount > 0) {
+            showToast(`${processedCount} action(s) hors ligne synchronisée(s).`);
+            await loadAllData(false);
+          }
+        } finally {
+          flushingQueueRef.current = false;
+          setIsFlushingQueue(false);
+        }
+      };
+
       const handleManualRefresh = async () => {
         setRefreshing(true);
+        if (navigator.onLine && loadOfflineQueue().length > 0) {
+          await flushOfflineQueue();
+        }
         await loadAllData(true, undefined, undefined, true);
         setRefreshing(false);
         showToast('Données actualisées.');
@@ -822,6 +916,18 @@
         let mounted = true;
         loadAllData(true, undefined, undefined, true);
         syncNotifPrefsToSw(notifPrefs);
+        const onOnline = () => {
+          if (!mounted) return;
+          if (loadOfflineQueue().length > 0) flushOfflineQueue();
+          loadAllData(false);
+        };
+        const onVisibility = () => {
+          if (!document.hidden && mounted && navigator.onLine && loadOfflineQueue().length > 0) {
+            flushOfflineQueue();
+          }
+        };
+        window.addEventListener('online', onOnline);
+        document.addEventListener('visibilitychange', onVisibility);
         const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
           if (!mounted) return;
           if (event === 'SIGNED_OUT') {
@@ -830,12 +936,27 @@
             setCurrentUser((prev) => prev || { id: session.user.id, email: session.user.email });
             setLoading(false);
             if (!authBusyRef.current) {
-              setTimeout(() => { if (mounted) loadAllData(false, session, undefined, true); }, 0);
+              setTimeout(() => {
+                if (!mounted) return;
+                if (navigator.onLine && loadOfflineQueue().length > 0) flushOfflineQueue();
+                loadAllData(false, session, undefined, true);
+              }, 0);
             }
           }
         });
-        const timer = setInterval(() => { if (!document.hidden && mounted) loadAllData(false); }, 12000);
-        return () => { mounted = false; subscription.unsubscribe(); clearInterval(timer); };
+        const timer = setInterval(() => {
+          if (!document.hidden && mounted) {
+            if (navigator.onLine && loadOfflineQueue().length > 0) flushOfflineQueue();
+            loadAllData(false);
+          }
+        }, 12000);
+        return () => {
+          mounted = false;
+          window.removeEventListener('online', onOnline);
+          document.removeEventListener('visibilitychange', onVisibility);
+          subscription.unsubscribe();
+          clearInterval(timer);
+        };
       }, []);
 
       useEffect(() => {
@@ -1282,18 +1403,28 @@
         }
       };
 
-      // RPC 1 : Retrait de points sécurisé côté serveur
+      // RPC 1 : Retrait de points sécurisé côté serveur + repli hors ligne
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
         const pts = Math.floor(Number(amountRaw));
         const dog = myDogs.find((d) => d.id === dogId);
         if (!dog || !pts || pts <= 0) return showToast('Montant invalide.');
         const cleanReason = reasonText.trim() || 'Sanction';
-        const { data, error } = await sb.rpc('deduct_dog_points', {
-          p_dog_id: dogId,
-          p_points: pts,
-          p_reason: cleanReason,
-        });
-        if (error) return showToast('Erreur : ' + error.message);
+        const payload = { p_dog_id: dogId, p_points: pts, p_reason: cleanReason };
+        const fallbackMessage = `La Déesse vous a retiré ${pts} points (${cleanReason}). Solde : ${Math.max(0, (dog.points || 0) - pts)} pts.`;
+
+        if (!navigator.onLine) {
+          enqueueOfflineAction({ type: 'deduct_points', payload, meta: { dogId, message: fallbackMessage } });
+          return;
+        }
+
+        const { data, error } = await sb.rpc('deduct_dog_points', payload);
+        if (error) {
+          if (isNetworkOrOfflineError(error)) {
+            enqueueOfflineAction({ type: 'deduct_points', payload, meta: { dogId, message: fallbackMessage } });
+            return;
+          }
+          return showToast('Erreur : ' + error.message);
+        }
         const newBalance = data?.new_balance ?? Math.max(0, (dog.points || 0) - pts);
         await notify(dogId, `La Déesse vous a retiré ${pts} points (${cleanReason}). Solde : ${newBalance} pts.`, 'points');
         showToast(`-${pts} pts retirés à ${dog.username}.`);
@@ -1425,20 +1556,32 @@
         }
       };
 
-      // RPC 2 : Validation de preuve idempotente côté serveur
+      // RPC 2 : Validation de preuve idempotente côté serveur + repli hors ligne
       const handleValidateTaskProof = async (inst) => {
         setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
         setTaskBusyMap((p) => ({ ...p, [inst.id]: 'validating' }));
         try {
-          const { data, error } = await sb.rpc('validate_task_proof', {
-            p_task_id: inst.id,
-            p_decision: 'validated',
-          });
-          if (error) { setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message })); return; }
+          const payload = { p_task_id: inst.id, p_decision: 'validated' };
+          const meta = { dogId: inst.dog_id, message: `Tâche validée ! +${inst.points_snapshot} pts reçus.` };
+
+          if (!navigator.onLine) {
+            enqueueOfflineAction({ type: 'validate_task', payload, meta });
+            return;
+          }
+
+          const { data, error } = await sb.rpc('validate_task_proof', payload);
+          if (error) {
+            if (isNetworkOrOfflineError(error)) {
+              enqueueOfflineAction({ type: 'validate_task', payload, meta });
+              return;
+            }
+            setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message }));
+            return;
+          }
           if (data?.already_done) {
             showToast('Preuve déjà validée.');
           } else {
-            await notify(inst.dog_id, `Tâche validée ! +${inst.points_snapshot} pts reçus.`, 'task');
+            await notify(inst.dog_id, meta.message, 'task');
           }
           await loadAllData(false);
         } finally {
@@ -1446,12 +1589,26 @@
         }
       };
 
-      // RPC 3 : Achat de récompense atomique côté serveur
+      // RPC 3 : Achat de récompense atomique côté serveur + repli hors ligne
       const handleBuyReward = async (r) => {
         if ((currentUser.points || 0) < r.cost) return showToast('Points insuffisants !');
-        const { error } = await sb.rpc('redeem_reward', { p_reward_id: r.id });
-        if (error) return showToast('Erreur : ' + error.message);
-        await notify(goddessId, `${currentUser.username} a acheté : ${r.title} (${r.cost} pts)`, 'reward');
+        const payload = { p_reward_id: r.id };
+        const meta = { goddessId, message: `${currentUser.username} a acheté : ${r.title} (${r.cost} pts)` };
+
+        if (!navigator.onLine) {
+          enqueueOfflineAction({ type: 'redeem_reward', payload, meta });
+          return;
+        }
+
+        const { error } = await sb.rpc('redeem_reward', payload);
+        if (error) {
+          if (isNetworkOrOfflineError(error)) {
+            enqueueOfflineAction({ type: 'redeem_reward', payload, meta });
+            return;
+          }
+          return showToast('Erreur : ' + error.message);
+        }
+        await notify(goddessId, meta.message, 'reward');
         showToast('Récompense achetée ! La Déesse est notifiée.');
         loadAllData(false);
       };
@@ -1722,6 +1879,17 @@
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {offlineQueue.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={flushOfflineQueue}
+                    disabled={isFlushingQueue}
+                    className="px-2.5 h-9 rounded-xl border border-amber-500/50 bg-amber-950/60 text-amber-200 text-[11px] font-bold tabular-nums shrink-0 disabled:opacity-50"
+                    title="Renvoyer les actions en attente"
+                  >
+                    {isFlushingQueue ? 'Envoi…' : `À renvoyer (${offlineQueue.length})`}
+                  </button>
+                )}
                 <button type="button" onClick={handleManualRefresh} disabled={refreshing} className="w-9 h-9 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b] flex items-center justify-center transition" title="Actualiser">
                   <Icons.Refresh className={`w-4 h-4 ${refreshing ? 'animate-spin text-[#e7c86b]' : ''}`} />
                 </button>
@@ -2631,3 +2799,4 @@
   </script>
 </body>
 </html>
+```[cite: 5]
