@@ -65,6 +65,7 @@
     const SUPABASE_KEY = 'sb_publishable_IuIuN1WpgxpMqs6Z6MYyRA_V6sQaR_r'.trim();
     const VAPID_PUBLIC_KEY = 'BMB8P0M8b0-FWJaFr2v8DD3tC0fh6Puch7xtT-88bag0WF8XqesBcCy0pVNtXbIPyYO3j8W8SOvB6cGHaw0Y16c'.trim();
     const PUSH_FUNCTION_NAME = 'smooth-endpoint';
+    const REMINDER_STORAGE_KEY = 'regence_rem_3h_v1';
 
     const { useState, useEffect, useMemo, useRef } = React;
     const isConfigured = SUPABASE_URL.startsWith('http') && !SUPABASE_URL.includes('COLLEZ_VOTRE') && !SUPABASE_KEY.includes('COLLEZ_VOTRE');
@@ -94,6 +95,14 @@
       return /[;"\n\r]/.test(s) ? `"${s}"` : s;
     };
     const normalizeExternalKey = (payerName) => ((payerName || '').trim() || 'Autre').toLowerCase();
+
+    const getDeadlineDateTime = (inst) => {
+      if (!inst?.date_label || !inst?.deadline_time) return null;
+      const [y, m, d] = String(inst.date_label).split('-').map(Number);
+      const [hh, mm] = String(inst.deadline_time).split(':').map(Number);
+      if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) return null;
+      return new Date(y, m - 1, d, hh, mm, 0, 0);
+    };
 
     const getOccurrenceInfo = (dateStr, recurrence = 'none') => {
       const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -308,6 +317,8 @@
       const [wishlist, setWishlist] = useState([]);
       const [taskTemplates, setTaskTemplates] = useState([]);
       const [taskInstances, setTaskInstances] = useState([]);
+      const [taskBusyMap, setTaskBusyMap] = useState({});
+      const [taskErrorMap, setTaskErrorMap] = useState({});
       const [resolvedTaskIds, setResolvedTaskIds] = useState(() => {
         try {
           return JSON.parse(localStorage.getItem('regence_resolved_missed_v1') || '[]');
@@ -327,6 +338,8 @@
       const [csvDogFilter, setCsvDogFilter] = useState('all');
       const [csvFromDate, setCsvFromDate] = useState('');
       const [csvToDate, setCsvToDate] = useState('');
+      const [sanctionDogFilter, setSanctionDogFilter] = useState('all');
+      const [sanctionPeriod, setSanctionPeriod] = useState('30d');
       const [taskDogFilter, setTaskDogFilter] = useState('all');
       const [taskStatusFilter, setTaskStatusFilter] = useState('all');
       const [dogToRemove, setDogToRemove] = useState(null);
@@ -403,8 +416,41 @@
         return true;
       };
 
+      const isGoddess = currentUser?.role === 'goddess';
+      const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
+
+      const cleanupOrphanNotificationsForTemplate = async (tpl, instancesToDelete = []) => {
+        if (!sb || !tpl?.title) return;
+        const targetIds = Array.from(new Set([
+          goddessId,
+          tpl.assigned_dog_id,
+          ...instancesToDelete.map((i) => i.dog_id),
+          ...myDogs.map((d) => d.id),
+        ].filter(Boolean)));
+        if (targetIds.length === 0) return;
+
+        const { error } = await sb
+          .from('notifications')
+          .update({ is_read: true })
+          .in('target_user_id', targetIds)
+          .ilike('message', `%${tpl.title}%`);
+
+        if (error) {
+          console.warn('CLEANUP_ORPHAN_NOTIFS_ERR:', error.message);
+        }
+        setNotifications((prev) =>
+          prev.map((n) =>
+            String(n.message || '').toLowerCase().includes(String(tpl.title).toLowerCase())
+              ? { ...n, is_read: true, _orphaned: true }
+              : n
+          )
+        );
+      };
+
       const handleDeleteTaskTemplate = async (tpl) => {
         if (!window.confirm('Supprimer cette règle de tâche et les tâches associées chez le chien ?')) return;
+        const removedInstances = taskInstances.filter((inst) => inst.template_id === tpl.id);
+
         const { error: instErr } = await sb
           .from('task_instances')
           .delete()
@@ -417,11 +463,12 @@
           .eq('id', tpl.id);
         if (tplErr) return showToast('Erreur suppression règle : ' + tplErr.message);
 
-        // Disparition immédiate dans l'UI locale (y compris tâches non réalisées)
+        await cleanupOrphanNotificationsForTemplate(tpl, removedInstances);
+
         setTaskInstances((prev) => prev.filter((inst) => inst.template_id !== tpl.id));
         setTaskTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
 
-        showToast('Règle et tâches associées supprimées.');
+        showToast('Règle, tâches et alertes liées nettoyées.');
         loadAllData(false);
       };
 
@@ -510,6 +557,11 @@
         }
       };
 
+      const notify = async (targetUserId, message, type) => {
+        await sb.from('notifications').insert({ target_user_id: targetUserId, message, type, date_label: todayIso() });
+        await sendPushToUser(targetUserId, 'Régence', message, './', `regence-${type}`, type);
+      };
+
       const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null) => {
         if (!sb) { setLoading(false); return; }
         if (loadInFlightRef.current) { loadQueuedRef.current = true; return; }
@@ -564,7 +616,7 @@
             sb.from('punishment_logs').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }),
             sb.from('important_dates').select('*').eq('goddess_id', gId).order('event_date'),
             sb.from('payments').select('*').eq('goddess_id', gId).order('paid_at', { ascending: false }).order('created_at', { ascending: false }),
-            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(25),
+            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(40),
             sb.from('punishment_presets').select('*').eq('goddess_id', gId).order('created_at').then((res) => (res.error ? { data: [] } : res))
           ]);
 
@@ -591,7 +643,6 @@
           setPunishmentLogs(plRes.data || []);
           setImportantDates(dRes.data || []);
           setPayments(payRes.data || []);
-          setNotifications(nRes.data || []);
 
           const instances = tiRes.data || [];
           const withUrls = await Promise.all(instances.map(async (inst) => {
@@ -600,6 +651,28 @@
             return { ...inst, signedUrl: signed?.signedUrl || null };
           }));
           setTaskInstances(withUrls);
+
+          // Filtrage des notifications orphelines liées à une tâche supprimée
+          const activeTitles = new Set([
+            ...templates.map((t) => String(t.title || '').trim().toLowerCase()),
+            ...instances.map((i) => String(i.title_snapshot || '').trim().toLowerCase()),
+          ].filter(Boolean));
+          const rawNotifs = nRes.data || [];
+          const orphanIds = rawNotifs
+            .filter((n) => !n.is_read && n.type === 'task' && /rappel :|preuve photo|non réalisée à temps/i.test(n.message || ''))
+            .filter((n) => {
+              const m = String(n.message || '').match(/"([^"]+)"/);
+              if (!m) return false;
+              return !activeTitles.has(m[1].trim().toLowerCase());
+            })
+            .map((n) => n.id);
+          if (orphanIds.length > 0) {
+            await sb.from('notifications').update({ is_read: true }).in('id', orphanIds);
+          }
+          const cleanedNotifs = rawNotifs.map((n) =>
+            orphanIds.includes(n.id) ? { ...n, is_read: true, _orphaned: true } : n
+          );
+          setNotifications(cleanedNotifs);
 
           if (isG && runDailySync && !syncLock.current && dogsList.length > 0) {
             syncLock.current = true;
@@ -611,11 +684,10 @@
               if (expiredIds.length > 0) {
                 await sb.from('task_instances').update({ status: 'missed', is_overdue: true }).in('id', expiredIds);
                 changed = true;
-                const existingNotifs = nRes.data || [];
                 for (const inst of expiredNextDayInstances) {
                   const dog = dogsList.find((u) => u.id === inst.dog_id);
                   const alertMsg = `Tâche non réalisée à temps : "${inst.title_snapshot}" (${dog?.username || 'Chien'}, ${inst.date_label}).`;
-                  if (!existingNotifs.some((n) => !n.is_read && n.type === 'task' && n.message === alertMsg)) {
+                  if (!cleanedNotifs.some((n) => !n.is_read && n.type === 'task' && n.message === alertMsg)) {
                     await notify(gId, alertMsg, 'task');
                   }
                 }
@@ -724,8 +796,6 @@
         }
       }, [activeTab, wheels.length]);
 
-      const isGoddess = currentUser?.role === 'goddess';
-      const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
       const effectivePointsDogId = myDogs.some((d) => d.id === pointsAdjust.dogId) ? pointsAdjust.dogId : (myDogs[0]?.id || '');
       const effectiveWheelDogId = myDogs.some((d) => d.id === wheelTargetDogId) ? wheelTargetDogId : (myDogs[0]?.id || '');
       const effectivePaymentDogId = newPayment.dogId === '__other__'
@@ -736,6 +806,48 @@
         () => sortTasksTodoFirst(isGoddess ? taskInstances : taskInstances.filter((t) => t.dog_id === currentUser?.id)),
         [isGoddess, taskInstances, currentUser?.id]
       );
+
+      // Rappels -3h avant deadline_time côté Chien
+      useEffect(() => {
+        if (!currentUser || isGoddess || !notifPrefs.task || !sb) return;
+        const checkUpcomingDeadlines = async () => {
+          const now = Date.now();
+          const threeHoursMs = 3 * 60 * 60 * 1000;
+          let sentMap = {};
+          try { sentMap = JSON.parse(localStorage.getItem(REMINDER_STORAGE_KEY) || '{}'); } catch (_) {}
+
+          const dueSoon = visibleTasks.filter((inst) => {
+            if (inst.status !== 'pending') return false;
+            const dl = getDeadlineDateTime(inst);
+            if (!dl) return false;
+            const diff = dl.getTime() - now;
+            return diff > 0 && diff <= threeHoursMs;
+          });
+
+          if (dueSoon.length === 0) return;
+          let changed = false;
+          for (const inst of dueSoon) {
+            const key = `${inst.id}_${inst.deadline_time}`;
+            if (sentMap[key]) continue;
+            sentMap[key] = now;
+            changed = true;
+            await notify(
+              currentUser.id,
+              `Rappel : "${inst.title_snapshot}" expire à ${inst.deadline_time} (dans moins de 3 h).`,
+              'task'
+            );
+          }
+          if (changed) {
+            try { localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(sentMap)); } catch (_) {}
+            loadAllData(false);
+          }
+        };
+
+        checkUpcomingDeadlines();
+        const id = setInterval(checkUpcomingDeadlines, 5 * 60 * 1000);
+        return () => clearInterval(id);
+      }, [currentUser?.id, isGoddess, notifPrefs.task, visibleTasks]);
+
       const isMissedChoicePending = (inst) => Boolean(inst && inst.status === 'missed' && inst.is_overdue && !resolvedTaskIds.includes(inst.id));
       const filteredGoddessTasks = useMemo(() => {
         return visibleTasks.filter((inst) => {
@@ -762,6 +874,43 @@
       );
       const dogActionableTasks = visibleTasks.filter((t) => t.status === 'pending' && !isTaskExpiredNextDay(t) && !isTaskPastDeadline(t));
       const dogPendingTasksCount = dogActionableTasks.length;
+
+      const sanctionStats = useMemo(() => {
+        const cutoffIso = (() => {
+          if (sanctionPeriod === 'all') return null;
+          const days = sanctionPeriod === '7d' ? 7 : 30;
+          const dt = new Date();
+          dt.setDate(dt.getDate() - days);
+          return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        })();
+
+        const tasksScope = taskInstances.filter((t) => {
+          if (sanctionDogFilter !== 'all' && t.dog_id !== sanctionDogFilter) return false;
+          if (cutoffIso && String(t.date_label || '') < cutoffIso) return false;
+          return true;
+        });
+
+        const logsScope = punishmentLogs.filter((l) => {
+          if (sanctionDogFilter !== 'all' && l.dog_id !== sanctionDogFilter) return false;
+          if (cutoffIso && String(l.date_label || '') < cutoffIso) return false;
+          return true;
+        });
+
+        const validatedTasks = tasksScope.filter((t) => t.status === 'validated').length;
+        const failedTasks = tasksScope.filter((t) => t.status === 'rejected' || t.status === 'missed').length;
+        const executedPunishments = logsScope.filter((l) => l.status === 'validated').length;
+        const totalDecisions = validatedTasks + failedTasks;
+        const successRate = totalDecisions > 0 ? Math.round((validatedTasks / totalDecisions) * 100) : 0;
+
+        return {
+          validatedTasks,
+          failedTasks,
+          executedPunishments,
+          totalPunishments: logsScope.length,
+          successRate,
+          logsScope,
+        };
+      }, [taskInstances, punishmentLogs, sanctionDogFilter, sanctionPeriod]);
 
       const sortedDates = useMemo(() => [...importantDates].sort((a, b) => {
         const infoA = getOccurrenceInfo(a.event_date, a.recurrence || 'none');
@@ -856,10 +1005,6 @@
         showToast(`Export CSV généré (${filteredValidatedPayments.length} ligne(s)).`);
       };
 
-      const notify = async (targetUserId, message, type) => {
-        await sb.from('notifications').insert({ target_user_id: targetUserId, message, type, date_label: todayIso() });
-        await sendPushToUser(targetUserId, 'Régence', message, './', `regence-${type}`, type);
-      };
       const handleMarkAllRead = async () => {
         if (!currentUser) return;
         const ok = await runSb(sb.from('notifications').update({ is_read: true }).eq('target_user_id', currentUser.id).eq('is_read', false), 'Notifications marquées comme lues.');
@@ -1043,34 +1188,52 @@
         if (!file) return;
         if (isTaskExpiredNextDay(inst) || isTaskPastDeadline(inst)) {
           if (inputEl) inputEl.value = '';
-          return showToast('L’heure limite est dépassée : vous ne pouvez plus remplir cette tâche aujourd’hui.');
+          return setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Heure limite dépassée : remplissage impossible.' }));
         }
-        showToast('Envoi de la photo...');
-        const blob = await compressImageToBlob(file);
-        const path = `${currentUser.id}/${inst.id}_${Date.now()}.jpg`;
-        const { error: upErr } = await sb.storage.from('proofs').upload(path, blob, { contentType: 'image/jpeg' });
-        if (inputEl) inputEl.value = '';
-        if (upErr) return showToast('Erreur upload photo : ' + upErr.message);
+        setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
+        setTaskBusyMap((p) => ({ ...p, [inst.id]: 'uploading' }));
+        try {
+          const blob = await compressImageToBlob(file);
+          const path = `${currentUser.id}/${inst.id}_${Date.now()}.jpg`;
+          const { error: upErr } = await sb.storage.from('proofs').upload(path, blob, { contentType: 'image/jpeg' });
+          if (inputEl) inputEl.value = '';
+          if (upErr) {
+            setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur upload : ' + upErr.message }));
+            return;
+          }
 
-        const { error: updErr } = await sb.from('task_instances').update({ status: 'submitted', proof_path: path, is_overdue: false }).eq('id', inst.id);
-        if (updErr) return showToast('Erreur : ' + updErr.message);
+          const { error: updErr } = await sb.from('task_instances').update({ status: 'submitted', proof_path: path, is_overdue: false }).eq('id', inst.id);
+          if (updErr) {
+            setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + updErr.message }));
+            return;
+          }
 
-        showToast('Preuve envoyée !');
-        await notify(
-          goddessId,
-          `${currentUser.username} a envoyé une preuve photo pour "${inst.title_snapshot}" à valider.`,
-          'task'
-        );
-        loadAllData(false);
+          await notify(
+            goddessId,
+            `${currentUser.username} a envoyé une preuve photo pour "${inst.title_snapshot}" à valider.`,
+            'task'
+          );
+          await loadAllData(false);
+        } finally {
+          setTaskBusyMap((p) => { const n = { ...p }; delete n[inst.id]; return n; });
+        }
       };
       const handleValidateTaskProof = async (inst) => {
         const dog = myDogs.find((d) => d.id === inst.dog_id);
-        const ok = await runSb(sb.from('task_instances').update({ status: 'validated', is_overdue: false }).eq('id', inst.id));
-        if (!ok) return;
-        await sb.from('profiles').update({ points: (dog?.points || 0) + inst.points_snapshot }).eq('id', inst.dog_id);
-        await notify(inst.dog_id, `Tâche validée ! +${inst.points_snapshot} pts reçus.`, 'task');
-        showToast(`Validée (+${inst.points_snapshot} pts).`);
-        loadAllData(false);
+        setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
+        setTaskBusyMap((p) => ({ ...p, [inst.id]: 'validating' }));
+        try {
+          const { error } = await sb.from('task_instances').update({ status: 'validated', is_overdue: false }).eq('id', inst.id);
+          if (error) {
+            setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message }));
+            return;
+          }
+          await sb.from('profiles').update({ points: (dog?.points || 0) + inst.points_snapshot }).eq('id', inst.dog_id);
+          await notify(inst.dog_id, `Tâche validée ! +${inst.points_snapshot} pts reçus.`, 'task');
+          await loadAllData(false);
+        } finally {
+          setTaskBusyMap((p) => { const n = { ...p }; delete n[inst.id]; return n; });
+        }
       };
       const handleBuyReward = async (r) => {
         if ((currentUser.points || 0) < r.cost) return showToast('Points insuffisants !');
@@ -1283,7 +1446,7 @@
                   </div>
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-[#1e1b14]">
-                  {notifications.length === 0 ? <div className="p-5 text-center text-xs text-[#9e947f]">Aucune notification.</div> : notifications.slice(0, 12).map((n) => (
+                  {notifications.filter((n) => !n._orphaned).length === 0 ? <div className="p-5 text-center text-xs text-[#9e947f]">Aucune notification.</div> : notifications.filter((n) => !n._orphaned).slice(0, 12).map((n) => (
                     <div key={n.id} className={`px-4 py-2.5 text-xs flex items-start justify-between gap-3 ${n.is_read ? 'text-[#9e947f] bg-[#111114]' : 'text-[#f7f3e8] bg-[#1c160a]'}`}>
                       <span className="leading-relaxed">{n.message}</span>
                       <span className="text-[10px] text-[#7a7160] shrink-0 tabular-nums mt-0.5">{n.date_label}</span>
@@ -1310,7 +1473,7 @@
                 </div>
                 <div className="space-y-2 text-xs">
                   {[
-                    { key: 'task', label: 'Tâches & preuves' },
+                    { key: 'task', label: 'Tâches, rappels -3h & preuves' },
                     { key: 'punishment', label: 'Punitions & roue' },
                     { key: 'reward', label: 'Récompenses / Achats' },
                     { key: 'payment', label: 'Paiements & tributs' },
@@ -1473,6 +1636,7 @@
                   <SectionHeader icon={Icons.Camera} iconClass="text-[#e7c86b]" title="Preuves de tâches à valider" count={pendingReviewsCount} />
                   {pendingReviewsCount === 0 ? <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">Aucune preuve photo en attente.</div> : visibleTasks.filter((t) => t.status === 'submitted').map((inst) => {
                     const dog = myDogs.find((u) => u.id === inst.dog_id);
+                    const isValidating = taskBusyMap[inst.id] === 'validating';
                     return (
                       <div key={inst.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
                         <div>
@@ -1485,9 +1649,15 @@
                             <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-[#e7c86b] font-semibold"><Icons.Eye className="w-3.5 h-3.5" /> Ouvrir en grand</span>
                           </button>
                         )}
+                        {isValidating && (
+                          <div className="text-xs text-emerald-300 bg-emerald-950/60 rounded-xl px-3 py-2">Validation en cours...</div>
+                        )}
+                        {taskErrorMap[inst.id] && (
+                          <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>
+                        )}
                         <div className="grid grid-cols-2 gap-2.5">
-                          <button onClick={() => handleValidateTaskProof(inst)} className="py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5"><Icons.CheckCircle className="w-4 h-4" /> Valider</button>
-                          <button onClick={() => openPenaltyModal(inst, 'reject')} className="py-2.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 font-bold text-xs flex items-center justify-center gap-1.5"><Icons.XCircle className="w-4 h-4" /> Refuser</button>
+                          <button disabled={isValidating} onClick={() => handleValidateTaskProof(inst)} className="py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"><Icons.CheckCircle className="w-4 h-4" /> {isValidating ? 'Validation...' : 'Valider'}</button>
+                          <button disabled={isValidating} onClick={() => openPenaltyModal(inst, 'reject')} className="py-2.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"><Icons.XCircle className="w-4 h-4" /> Refuser</button>
                         </div>
                       </div>
                     );
@@ -1645,6 +1815,7 @@
                     const dog = myDogs.find((u) => u.id === inst.dog_id);
                     const needsDecision = isMissedChoicePending(inst) || (inst.status === 'pending' && isTaskPastDeadline(inst));
                     const badge = needsDecision ? 'bg-rose-950/70 text-rose-200' : ({ pending: 'bg-[#18181d] text-[#c7bea9]', submitted: 'bg-sky-950/70 text-sky-300', validated: 'bg-emerald-950/70 text-emerald-300', rejected: 'bg-rose-950/70 text-rose-200', missed: 'bg-[#18181d] text-[#9e947f]' }[inst.status]);
+                    const isValidating = taskBusyMap[inst.id] === 'validating';
                     return (
                       <div key={inst.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -1652,6 +1823,14 @@
                           <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${badge}`}>{needsDecision ? 'Non réalisée' : inst.status === 'missed' ? 'Traitée' : inst.status}</span>
                         </div>
                         {inst.signedUrl && <button type="button" onClick={() => setLightboxUrl(inst.signedUrl)} className="inline-flex items-center gap-1.5 text-[11px] text-[#e7c86b] font-semibold"><Icons.Eye className="w-3.5 h-3.5" /> Voir la preuve photo en grand</button>}
+                        {isValidating && <div className="text-xs text-emerald-300 bg-emerald-950/60 rounded-xl px-3 py-2">Validation en cours...</div>}
+                        {taskErrorMap[inst.id] && <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>}
+                        {inst.status === 'submitted' && (
+                          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#2c2518]">
+                            <button disabled={isValidating} onClick={() => handleValidateTaskProof(inst)} className="py-2 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50">{isValidating ? 'Validation...' : 'Valider'}</button>
+                            <button disabled={isValidating} onClick={() => openPenaltyModal(inst, 'reject')} className="py-2 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50">Refuser</button>
+                          </div>
+                        )}
                         {needsDecision && <div className="pt-1 border-t border-[#2c2518] flex justify-end"><button onClick={() => openPenaltyModal(inst, 'missed')} className="px-3 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[11px] font-bold">Choisir sanction</button></div>}
                       </div>
                     );
@@ -1709,7 +1888,8 @@
                   {visibleTasks.length === 0 ? <div className="p-5 rounded-2xl bg-[#111114] border border-[#2c2518] text-center text-sm text-[#9e947f]">Aucune tâche assignée pour le moment.</div> : visibleTasks.map((inst) => {
                     const expiredNextDay = isTaskExpiredNextDay(inst);
                     const pastDue = !expiredNextDay && isTaskPastDeadline(inst);
-                    const canSubmit = inst.status === 'pending' && !expiredNextDay && !pastDue;
+                    const isUploading = taskBusyMap[inst.id] === 'uploading';
+                    const canSubmit = inst.status === 'pending' && !expiredNextDay && !pastDue && !isUploading;
                     const camId = `proof-cam-${inst.id}`;
                     const galId = `proof-gal-${inst.id}`;
                     return (
@@ -1719,12 +1899,21 @@
                           <p className="text-xs text-[#b8afa0] mt-1">{inst.description_snapshot}</p>
                           <div className="text-[11px] text-[#e7c86b] mt-2 font-medium flex flex-wrap gap-2 items-center tabular-nums"><span>Avant {inst.deadline_time} ({inst.date_label})</span><span>• +{inst.points_snapshot} pts</span>{inst.frequency_snapshot && <span className="px-2 py-0.5 rounded-full bg-[#18181d] text-[#c7bea9] text-[10px]">{inst.frequency_snapshot}</span>}</div>
                         </div>
-                        {canSubmit && (
+                        {isUploading && (
+                          <div className="text-xs text-[#e7c86b] bg-[#1f190c] border border-[#d4af37]/40 rounded-xl px-3 py-2 flex items-center gap-2">
+                            <Icons.Refresh className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <span>Envoi de la preuve photo en cours...</span>
+                          </div>
+                        )}
+                        {taskErrorMap[inst.id] && (
+                          <div className="text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>
+                        )}
+                        {inst.status === 'pending' && !expiredNextDay && !pastDue && (
                           <div className="grid grid-cols-2 gap-2">
-                            <label htmlFor={camId} className="py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition"><Icons.Camera className="w-4 h-4" />Appareil photo</label>
-                            <input id={camId} type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => handleUploadProof(inst, e.target.files?.[0], e.target)} />
-                            <label htmlFor={galId} className="py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition"><Icons.Image className="w-4 h-4" />Galerie photo</label>
-                            <input id={galId} type="file" accept="image/*" className="sr-only" onChange={(e) => handleUploadProof(inst, e.target.files?.[0], e.target)} />
+                            <label htmlFor={camId} className={`py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4" />{isUploading ? 'Envoi...' : 'Appareil photo'}</label>
+                            <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="sr-only" onChange={(e) => handleUploadProof(inst, e.target.files?.[0], e.target)} />
+                            <label htmlFor={galId} className={`py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4" />Galerie photo</label>
+                            <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="sr-only" onChange={(e) => handleUploadProof(inst, e.target.files?.[0], e.target)} />
                           </div>
                         )}
                         {pastDue && <div className="text-xs text-rose-200 bg-rose-950/50 rounded-xl px-3 py-2">Heure dépassée — remplissage impossible pour aujourd’hui.</div>}
@@ -1935,6 +2124,43 @@
                       <h2 className="font-editorial text-2xl font-bold tracking-wide flex items-center gap-2"><Icons.TrendingUp className="w-5 h-5 text-[#e7c86b]" />Comptabilité</h2>
                     </div>
                     <div className="p-5 rounded-3xl bg-gradient-to-br from-[#261d09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/50"><div className="text-[11px] uppercase tracking-wider text-[#e7c86b]">Total cumulé validé</div><div className="text-4xl font-extrabold gold-text mt-1 tabular-nums">{accounting.total} €</div></div>
+
+                    <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h3 className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Shield className="w-4 h-4 text-rose-400" />Historique des sanctions par Chien</h3>
+                        <div className="flex gap-2">
+                          <select value={sanctionDogFilter} onChange={(e) => setSanctionDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs">
+                            <option value="all">Tous les chiens</option>
+                            {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
+                          </select>
+                          <select value={sanctionPeriod} onChange={(e) => setSanctionPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs">
+                            <option value="7d">7 jours</option>
+                            <option value="30d">30 jours</option>
+                            <option value="all">Tout</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 text-center">
+                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Validées</div><div className="text-base font-extrabold text-emerald-400 tabular-nums">{sanctionStats.validatedTasks}</div></div>
+                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Refus/Ratées</div><div className="text-base font-extrabold text-rose-400 tabular-nums">{sanctionStats.failedTasks}</div></div>
+                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Punitions OK</div><div className="text-base font-extrabold text-[#e7c86b] tabular-nums">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
+                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Ratio</div><div className="text-base font-extrabold text-[#f7f3e8] tabular-nums">{sanctionStats.successRate}%</div></div>
+                      </div>
+                      {sanctionStats.logsScope.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          {sanctionStats.logsScope.slice(0, 5).map((log) => {
+                            const dog = myDogs.find((u) => u.id === log.dog_id);
+                            return (
+                              <div key={log.id} className="px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
+                                <span className="truncate"><strong className="text-[#f7f3e8]">{dog?.username || 'Chien'}</strong> • {log.result}</span>
+                                <span className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{log.status === 'validated' ? 'Exécutée' : 'En cours'}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+
                     <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3"><div className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Users className="w-4 h-4 text-[#e7c86b]" />Total par chien</div>{accounting.byDog.map((dog) => { const pct = accounting.total > 0 ? Math.round((dog.total / accounting.total) * 100) : 0; return <div key={dog.id} className="space-y-1"><div className="flex justify-between text-xs tabular-nums"><span className="font-semibold flex items-center gap-1.5"><span>{dog.username}</span>{dog.isExternal && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f190c] border border-[#d4af37]/35 text-[#e7c86b]">Autre</span>}</span><span className="text-[#e7c86b] font-bold">{dog.total} € ({pct}%)</span></div><div className="h-2 rounded-full bg-[#18181d] overflow-hidden"><div className="h-full gold-btn rounded-full" style={{ width: `${pct}%` }} /></div></div>; })}</div>
                     <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3"><div className="font-editorial font-bold text-xl">Total par mois</div><div className="grid grid-cols-3 gap-2">{accounting.byMonth.map((m) => <div key={m.month} className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] text-center"><div className="text-[11px] text-[#9e947f] tabular-nums">{m.month}</div><div className="text-base font-extrabold text-emerald-400 mt-0.5 tabular-nums">{m.sum} €</div></div>)}</div></div>
                   </div>
