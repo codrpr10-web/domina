@@ -56,8 +56,33 @@
 <body class="bg-[#070708] text-[#f5f2eb] min-h-[100dvh] antialiased">
   <div id="root"></div>
   <script>
+    window.__regencePendingDeepLink = null;
+    window.__regenceSwRegistration = null;
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const data = event?.data || {};
+        if (data.type === 'DEEP_LINK' && data.target) {
+          window.__regencePendingDeepLink = data.target;
+          window.dispatchEvent(new CustomEvent('regence:deeplink', { detail: data.target }));
+        }
+      });
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').then((reg) => {
+          window.__regenceSwRegistration = reg;
+          if (reg.waiting) {
+            window.dispatchEvent(new CustomEvent('regence:sw-update', { detail: reg }));
+          }
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                window.dispatchEvent(new CustomEvent('regence:sw-update', { detail: reg }));
+              }
+            });
+          });
+        }).catch(() => {});
+      });
     }
   </script>
   <script type="text/babel">
@@ -67,6 +92,8 @@
     const PUSH_FUNCTION_NAME = 'smooth-endpoint';
     const REMINDER_STORAGE_KEY = 'regence_rem_3h_v1';
     const OFFLINE_QUEUE_KEY = 'regence_offline_queue_v1';
+    const DAILY_RITUAL_KEY = 'regence_daily_ritual_v1';
+    const RITUAL_DISMISSED_KEY = 'regence_ritual_dismissed_v1';
 
     const { useState, useEffect, useMemo, useRef } = React;
     const isConfigured = SUPABASE_URL.startsWith('http') && !SUPABASE_URL.includes('COLLEZ_VOTRE') && !SUPABASE_KEY.includes('COLLEZ_VOTRE');
@@ -388,6 +415,14 @@
       const [activeTab, setActiveTab] = useState('home');
       const [goddessSubTab, setGoddessSubTab] = useState('payments');
       const [toast, setToast] = useState(null);
+      const [swUpdateReg, setSwUpdateReg] = useState(null);
+      const [dailyRitual, setDailyRitual] = useState(() => {
+        try { return localStorage.getItem(DAILY_RITUAL_KEY) || ''; } catch { return ''; }
+      });
+      const [ritualDraft, setRitualDraft] = useState('');
+      const [ritualDismissed, setRitualDismissed] = useState(() => {
+        try { return localStorage.getItem(RITUAL_DISMISSED_KEY) === todayIso(); } catch { return false; }
+      });
       const [notifOpen, setNotifOpen] = useState(false);
       const [notifSettingsOpen, setNotifSettingsOpen] = useState(false);
       const [notifPrefs, setNotifPrefs] = useState(() => {
@@ -633,7 +668,19 @@
           const res = await fetch(`${SUPABASE_URL}/functions/v1/${PUSH_FUNCTION_NAME}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ target_user_id: targetUserId, title, body, url, tag, category }),
+            body: JSON.stringify({
+              target_user_id: targetUserId,
+              title,
+              body,
+              url,
+              tag,
+              category,
+              data: {
+                url,
+                tab: type === 'task' ? 'tasks' : type === 'punishment' ? 'wheel' : type === 'reward' ? 'rewards' : type === 'payment' ? 'accounting' : 'home',
+                subTab: type === 'payment' ? 'payments' : undefined,
+              },
+            }),
           });
           if (!res.ok) console.warn('PUSH_INVOKE_ERR:', res.status);
         } catch (err) {
@@ -915,6 +962,32 @@
         setRefreshing(false);
         showToast('Données actualisées.');
       };
+
+      useEffect(() => {
+        const applyDeepLink = (target) => {
+          if (!target) return;
+          if (typeof target === 'string') {
+            setActiveTab(target);
+            return;
+          }
+          if (target.tab) setActiveTab(target.tab);
+          if (target.subTab) setGoddessSubTab(target.subTab);
+          if (target.taskStatusFilter) setTaskStatusFilter(target.taskStatusFilter);
+          if (target.priorityTypeFilter) setPriorityTypeFilter(target.priorityTypeFilter);
+          window.__regencePendingDeepLink = null;
+        };
+        if (window.__regencePendingDeepLink) {
+          applyDeepLink(window.__regencePendingDeepLink);
+        }
+        const onDeepLink = (ev) => applyDeepLink(ev.detail);
+        const onSwUpdate = (ev) => setSwUpdateReg(ev.detail || window.__regenceSwRegistration || null);
+        window.addEventListener('regence:deeplink', onDeepLink);
+        window.addEventListener('regence:sw-update', onSwUpdate);
+        return () => {
+          window.removeEventListener('regence:deeplink', onDeepLink);
+          window.removeEventListener('regence:sw-update', onSwUpdate);
+        };
+      }, []);
 
       useEffect(() => {
         if (!sb) { setLoading(false); return; }
@@ -1769,10 +1842,60 @@
       const nextDateInfo = nextImportantDate ? getOccurrenceInfo(nextImportantDate.event_date, nextImportantDate.recurrence || 'none') : null;
       const urgentWishlistCount = wishlist.filter((w) => !w.is_fulfilled && w.priority === 'urgent').length;
       const dogValidatedPaymentsTotal = visiblePayments.filter((p) => p.status === 'validated').reduce((acc, p) => acc + Number(p.amount), 0);
+      const dogValidatedTasksCount = visibleTasks.filter((t) => t.status === 'validated').length;
+      const dogPendingPaymentsList = visiblePayments.filter((p) => p.status === 'pending');
+      const dogSpentPointsTotal = visibleRedemptions.reduce((acc, r) => acc + (Number(r.cost) || 0), 0);
+      const dogJournalEntries = useMemo(() => {
+        const entries = [];
+        visibleTasks
+          .filter((t) => t.status === 'validated')
+          .forEach((t) => entries.push({
+            id: `task_${t.id}`,
+            date: t.date_label || '',
+            label: `Tâche validée : ${t.title_snapshot}`,
+            badge: `+${t.points_snapshot || 0} pts`,
+            tone: 'text-emerald-300',
+          }));
+        visibleRedemptions.forEach((r) => entries.push({
+          id: `rew_${r.id}`,
+          date: r.date_label || '',
+          label: `Boutique : ${r.reward_title}`,
+          badge: `-${r.cost || 0} pts`,
+          tone: 'text-[#e7c86b]',
+        }));
+        visiblePayments.forEach((p) => entries.push({
+          id: `pay_${p.id}`,
+          date: p.paid_at || '',
+          label: `Tribut (${p.method || 'Autre'})`,
+          badge: `${p.amount} € • ${p.status === 'validated' ? 'Validé' : p.status === 'pending' ? 'En attente' : 'Refusé'}`,
+          tone: p.status === 'validated' ? 'text-emerald-300' : p.status === 'pending' ? 'text-[#e7c86b]' : 'text-rose-300',
+        }));
+        return entries.sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
+      }, [visibleTasks, visibleRedemptions, visiblePayments]);
 
       return (
         <div className="min-h-[100dvh] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#261c08]/45 via-[#070708] to-[#070708] text-[#f5f2eb] pb-24">
           {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-[#111114]/95 border border-[#d4af37] text-xs sm:text-sm font-semibold shadow-2xl text-center max-w-[90vw] backdrop-blur-md text-[#f7e7b4]">{toast}</div>}
+          {swUpdateReg && (
+            <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#191309]/95 border border-[#d4af37] text-xs font-bold shadow-2xl flex items-center gap-3 max-w-[92vw] backdrop-blur-md text-[#f7e7b4]">
+              <span>Nouvelle version disponible</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const waiting = swUpdateReg.waiting;
+                  if (waiting) {
+                    waiting.postMessage({ type: 'SKIP_WAITING' });
+                    navigator.serviceWorker?.addEventListener('controllerchange', () => window.location.reload(), { once: true });
+                  } else {
+                    window.location.reload();
+                  }
+                }}
+                className="px-3 py-1 rounded-xl gold-btn text-[11px] font-extrabold shrink-0"
+              >
+                Recharger
+              </button>
+            </div>
+          )}
 
           {lightboxUrl && (
             <div onClick={() => setLightboxUrl(null)} className="fixed inset-0 z-50 bg-black/92 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1979,6 +2102,53 @@
                   <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Punitions</div><div className="text-2xl font-extrabold text-rose-400 mt-1 tabular-nums">{pendingPunishmentsToValidate.length}</div></div>
                   <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Tributs validés</div><div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">{dogValidatedPaymentsTotal} €</div></div>
                 </div>
+                {dailyRitual.trim() && !ritualDismissed && (
+                  <div className="p-4 rounded-2xl bg-[#191309] border border-[#d4af37]/55 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] uppercase tracking-[0.22em] text-[#e7c86b] font-bold">Règle du jour</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRitualDismissed(true);
+                          try { localStorage.setItem(RITUAL_DISMISSED_KEY, todayIso()); } catch (_) {}
+                        }}
+                        className="text-[11px] text-[#9e947f] hover:text-[#f7f3e8]"
+                      >
+                        Masquer
+                      </button>
+                    </div>
+                    <p className="text-sm text-[#f7f3e8] leading-relaxed">{dailyRitual}</p>
+                  </div>
+                )}
+                <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                  <SectionHeader icon={Icons.CreditCard} iconClass="text-[#e7c86b]" title="Journal / Reçu" count={dogJournalEntries.length} />
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]">
+                      <div className="text-[10px] text-[#9e947f]">Validées</div>
+                      <div className="font-extrabold text-emerald-400 tabular-nums mt-0.5">{dogValidatedTasksCount}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]">
+                      <div className="text-[10px] text-[#9e947f]">Dépensés</div>
+                      <div className="font-extrabold text-[#e7c86b] tabular-nums mt-0.5">{dogSpentPointsTotal} pts</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]">
+                      <div className="text-[10px] text-[#9e947f]">En attente</div>
+                      <div className="font-extrabold text-amber-300 tabular-nums mt-0.5">{dogPendingPaymentsList.length}</div>
+                    </div>
+                  </div>
+                  {dogJournalEntries.length === 0 ? (
+                    <div className="text-xs text-[#9e947f]">Aucune écriture pour le moment.</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {dogJournalEntries.map((entry) => (
+                        <div key={entry.id} className="px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate text-[#f5f2eb]">{entry.label}</span>
+                          <span className={`font-bold tabular-nums shrink-0 ${entry.tone}`}>{entry.badge}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
                 {dogMissedTodayCount > 0 && (
                   <div className="p-4 rounded-2xl bg-[#1c1509] border border-[#d4af37]/55 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 text-xs text-[#f3e1a6]"><Icons.Alert className="w-5 h-5 text-[#e7c86b] shrink-0" /><span><strong className="tabular-nums">{dogMissedTodayCount}</strong> tâche(s) hors délai aujourd’hui : la Déesse a été informée.</span></div>
@@ -2234,6 +2404,35 @@
                     </button>
                   </section>
                 )}
+                <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
+                  <div className="font-editorial font-bold text-xl flex items-center gap-2">
+                    <Icons.Crown className="w-4 h-4 text-[#e7c86b]" />
+                    <span>Rituel / Règle du jour (optionnel)</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder={dailyRitual || 'Ex: Silence jusqu’à 20h, photo à l’appel...'}
+                      value={ritualDraft}
+                      onChange={(e) => setRitualDraft(e.target.value)}
+                      className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = ritualDraft.trim();
+                        setDailyRitual(next);
+                        setRitualDraft('');
+                        try { localStorage.setItem(DAILY_RITUAL_KEY, next); localStorage.removeItem(RITUAL_DISMISSED_KEY); } catch (_) {}
+                        setRitualDismissed(false);
+                        showToast(next ? 'Règle du jour enregistrée.' : 'Règle du jour effacée.');
+                      }}
+                      className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0"
+                    >
+                      Enregistrer
+                    </button>
+                  </div>
+                </section>
               </div>
             )}
 
