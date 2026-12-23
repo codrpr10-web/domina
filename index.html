@@ -325,6 +325,7 @@
       const [taskStatusFilter, setTaskStatusFilter] = useState('all');
       const [dogToRemove, setDogToRemove] = useState(null);
       const [removingDog, setRemovingDog] = useState(false);
+      const [unlinkError, setUnlinkError] = useState('');
       const [notifications, setNotifications] = useState([]);
       const [pushEnabled, setPushEnabled] = useState(false);
       const [pushBusy, setPushBusy] = useState(false);
@@ -385,6 +386,29 @@
         if (successMsg) showToast(successMsg);
         return true;
       };
+
+      const openRemoveDogModal = (dog) => {
+        setUnlinkError('');
+        setDogToRemove(dog);
+      };
+
+      const closeRemoveDogModal = () => {
+        if (removingDog) return;
+        setUnlinkError('');
+        setDogToRemove(null);
+      };
+
+      useEffect(() => {
+        if (!dogToRemove) return;
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape' && !removingDog) {
+            setUnlinkError('');
+            setDogToRemove(null);
+          }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [dogToRemove, removingDog]);
 
       const syncNotifPrefsToSw = async (prefs) => {
         if (!('serviceWorker' in navigator)) return;
@@ -618,7 +642,7 @@
         loadAllData(true);
         syncNotifPrefsToSw(notifPrefs);
         const { data: { subscription } } = sb.auth.onAuthStateChange((event) => {
-          if (event === 'SIGNED_OUT') { setCurrentUser(null); setPushEnabled(false); setLoading(false); }
+          if (event === 'SIGNED_OUT') { setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home'); }
         });
         const timer = setInterval(() => { if (!document.hidden) loadAllData(false); }, 12000);
         return () => { subscription.unsubscribe(); clearInterval(timer); };
@@ -811,13 +835,19 @@
         setInviteInput(''); showToast(`Lié à ${res.goddess_name} !`); loadAllData(true);
       };
       const handleConfirmUnlinkDog = async () => {
-        if (!dogToRemove || !isGoddess) return;
+        if (!dogToRemove || !isGoddess || removingDog) return;
         setRemovingDog(true);
+        setUnlinkError('');
         try {
           const target = dogToRemove;
           let unlinked = false;
-          const { data: rpcRes, error: rpcErr } = await sb.rpc('unlink_dog_from_goddess', { target_dog_id: target.id });
-          if (!rpcErr && rpcRes?.ok) {
+          let { data: rpcRes, error: rpcErr } = await sb.rpc('unlink_dog_from_goddess', { dog_id: target.id });
+          if (rpcErr && /p_dog_id|target_dog_id|function|signature|argument/i.test(rpcErr.message || '')) {
+            const retry = await sb.rpc('unlink_dog_from_goddess', { p_dog_id: target.id });
+            rpcRes = retry.data;
+            rpcErr = retry.error;
+          }
+          if (!rpcErr && (rpcRes === null || rpcRes === undefined || rpcRes?.ok !== false)) {
             unlinked = true;
           } else {
             const { error: updErr } = await sb.from('profiles').update({ linked_goddess_id: null, points: 0 }).eq('id', target.id).eq('linked_goddess_id', goddessId);
@@ -826,14 +856,18 @@
           }
           if (unlinked) {
             await notify(target.id, `Votre association avec ${currentUser.username} a été retirée.`, 'system');
+            setRemovingDog(false);
             setDogToRemove(null);
+            setUnlinkError('');
             showToast(`${target.username} a été dissocié.`);
             await loadAllData(false);
           }
         } catch (err) {
-          showToast('Erreur dissociation : ' + (err?.message || err));
+          const msg = 'Erreur dissociation : ' + (err?.message || err);
+          setUnlinkError(msg);
+          showToast(msg);
+          setRemovingDog(false);
         }
-        setRemovingDog(false);
       };
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
         const pts = Math.floor(Number(amountRaw));
@@ -1108,15 +1142,26 @@
           )}
 
           {dogToRemove && (
-            <div onClick={() => !removingDog && setDogToRemove(null)} className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div
+              onClick={closeRemoveDogModal}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="remove-dog-modal-title"
+              className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            >
               <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-[#111114] border border-rose-800/70 p-5 space-y-4 shadow-2xl">
-                <div className="font-editorial text-2xl font-bold text-rose-200">Dissocier ce chien ?</div>
+                <div id="remove-dog-modal-title" className="font-editorial text-2xl font-bold text-rose-200">Dissocier ce chien ?</div>
                 <p className="text-xs text-[#c7bea9] leading-relaxed">
-                  Voulez-vous vraiment retirer <strong className="text-[#f7f3e8]">{dogToRemove.username}</strong> de votre salon ? Son lien et son solde de points seront réinitialisés.
+                  Confirmez-vous le retrait de <strong className="text-[#f7f3e8]">{dogToRemove.username}</strong> de votre salon ? Son association et son solde de points seront réinitialisés.
                 </p>
+                {unlinkError && (
+                  <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">
+                    {unlinkError}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <button type="button" disabled={removingDog} onClick={() => setDogToRemove(null)} className="py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-bold text-[#c7bea9]">Annuler</button>
-                  <button type="button" disabled={removingDog} onClick={handleConfirmUnlinkDog} className="py-2.5 rounded-xl bg-rose-900/90 border border-rose-600/60 text-rose-100 text-xs font-extrabold disabled:opacity-50">{removingDog ? 'Retrait...' : 'Confirmer'}</button>
+                  <button type="button" disabled={removingDog} onClick={closeRemoveDogModal} className="py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-bold text-[#c7bea9] disabled:opacity-50">Annuler</button>
+                  <button type="button" disabled={removingDog} onClick={handleConfirmUnlinkDog} className="py-2.5 rounded-xl bg-rose-900/90 border border-rose-600/60 text-rose-100 text-xs font-extrabold disabled:opacity-50">{removingDog ? 'Retrait...' : 'Confirmer le retrait'}</button>
                 </div>
               </div>
             </div>
@@ -1437,7 +1482,7 @@
                             <div className="font-bold text-sm truncate">{dog.username}</div>
                             <div className="text-xs text-[#e7c86b] font-semibold tabular-nums">{dog.points || 0} pts</div>
                           </div>
-                          <button type="button" onClick={() => setDogToRemove(dog)} className="p-2 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition shrink-0" title="Dissocier ce chien">
+                          <button type="button" onClick={() => openRemoveDogModal(dog)} className="p-2 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition shrink-0" title="Dissocier ce chien">
                             <Icons.UserMinus className="w-4 h-4" />
                           </button>
                         </div>
@@ -1472,7 +1517,7 @@
                           <div className="flex items-center gap-1.5">
                             <button type="button" onClick={() => handleDeductPoints(dog.id, 10, 'Sanction rapide')} disabled={(dog.points || 0) <= 0} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold tabular-nums disabled:opacity-30">-10</button>
                             <button type="button" onClick={() => handleDeductPoints(dog.id, 25, 'Sanction rapide')} disabled={(dog.points || 0) <= 0} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold tabular-nums disabled:opacity-30">-25</button>
-                            <button type="button" onClick={() => setDogToRemove(dog)} className="p-1.5 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition" title="Dissocier ce chien"><Icons.UserMinus className="w-4 h-4" /></button>
+                            <button type="button" onClick={() => openRemoveDogModal(dog)} className="p-1.5 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition" title="Dissocier ce chien"><Icons.UserMinus className="w-4 h-4" /></button>
                           </div>
                         </div>
                       ))}</div>
@@ -1902,3 +1947,8 @@
   </script>
 </body>
 </html>
+```[cite: 10]
+
+### Ce qui a été renforcé dans ce fichier
+* **Modale de retrait** : accessibilité (`role="dialog"`, `aria-modal="true"`), fermeture par `Échap` ou clic extérieur (bloquée pendant l'appel), affichage explicite des erreurs RPC directement dans la modale et bouton `Confirmer le retrait`[cite: 10].
+* **RPC `unlink_dog_from_goddess`** : appel prioritaire avec `{ dog_id: target.id }`, repli automatique sur `{ p_dog_id: target.id }` si la signature diffère, puis fallback `profiles` si nécessaire[cite: 10].
