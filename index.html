@@ -176,6 +176,15 @@
       if (tpl.frequency === 'monthly') return targetDate.getDate() === Number(tpl.day_of_month || 1);
       return false;
     };
+    const getTemplateTargetDogs = (tpl, dogsList) => {
+      if (Array.isArray(tpl.assigned_dog_ids) && tpl.assigned_dog_ids.length > 0) {
+        return dogsList.filter((d) => tpl.assigned_dog_ids.includes(d.id));
+      }
+      if (tpl.assigned_dog_id) {
+        return dogsList.filter((d) => d.id === tpl.assigned_dog_id);
+      }
+      return dogsList;
+    };
     const compressImageToBlob = (file, maxDim = 900) => new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = (ev) => {
@@ -377,7 +386,17 @@
       const [inviteInput, setInviteInput] = useState('');
       const [newLink, setNewLink] = useState({ platform: '', url: '' });
       const [newWish, setNewWish] = useState({ title: '', price: '', url: '', priority: 'normal' });
-      const [newTask, setNewTask] = useState({ title: '', description: '', deadlineTime: '18:00', pointsReward: 25, assignedDogId: 'all', frequency: 'daily', daysOfWeek: [1, 3, 5], intervalDays: 3, dayOfMonth: 18 });
+      const [newTask, setNewTask] = useState({
+        title: '',
+        description: '',
+        deadlineTime: '18:00',
+        pointsReward: 25,
+        assignedDogIds: [],
+        frequency: 'daily',
+        daysOfWeek: [1, 3, 5],
+        intervalDays: 3,
+        dayOfMonth: 18,
+      });
       const [penaltyModal, setPenaltyModal] = useState(null);
       const [lightboxUrl, setLightboxUrl] = useState(null);
       const [newReward, setNewReward] = useState({ title: '', cost: 100, description: '' });
@@ -425,11 +444,34 @@
       const isGoddess = currentUser?.role === 'goddess';
       const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
 
+      const allDogIds = useMemo(() => myDogs.map((d) => d.id), [myDogs]);
+      const allDogsSelected = allDogIds.length > 0 && allDogIds.every((id) => newTask.assignedDogIds.includes(id));
+
+      const toggleSelectAllDogs = () => {
+        setNewTask((prev) => ({
+          ...prev,
+          assignedDogIds: allDogsSelected ? [] : [...allDogIds],
+        }));
+      };
+
+      const toggleDogSelection = (dogId) => {
+        setNewTask((prev) => {
+          const exists = prev.assignedDogIds.includes(dogId);
+          return {
+            ...prev,
+            assignedDogIds: exists
+              ? prev.assignedDogIds.filter((id) => id !== dogId)
+              : [...prev.assignedDogIds, dogId],
+          };
+        });
+      };
+
       const cleanupOrphanNotificationsForTemplate = async (tpl, instancesToDelete = []) => {
         if (!sb || !tpl?.title) return;
         const targetIds = Array.from(new Set([
           goddessId,
           tpl.assigned_dog_id,
+          ...(tpl.assigned_dog_ids || []),
           ...instancesToDelete.map((i) => i.dog_id),
           ...myDogs.map((d) => d.id),
         ].filter(Boolean)));
@@ -441,9 +483,7 @@
           .in('target_user_id', targetIds)
           .ilike('message', `%${tpl.title}%`);
 
-        if (error) {
-          console.warn('CLEANUP_ORPHAN_NOTIFS_ERR:', error.message);
-        }
+        if (error) console.warn('CLEANUP_ORPHAN_NOTIFS_ERR:', error.message);
         setNotifications((prev) =>
           prev.map((n) =>
             String(n.message || '').toLowerCase().includes(String(tpl.title).toLowerCase())
@@ -457,16 +497,10 @@
         if (!window.confirm('Supprimer cette règle de tâche et les tâches associées chez le chien ?')) return;
         const removedInstances = taskInstances.filter((inst) => inst.template_id === tpl.id);
 
-        const { error: instErr } = await sb
-          .from('task_instances')
-          .delete()
-          .eq('template_id', tpl.id);
+        const { error: instErr } = await sb.from('task_instances').delete().eq('template_id', tpl.id);
         if (instErr) return showToast('Erreur suppression occurrences : ' + instErr.message);
 
-        const { error: tplErr } = await sb
-          .from('task_templates')
-          .delete()
-          .eq('id', tpl.id);
+        const { error: tplErr } = await sb.from('task_templates').delete().eq('id', tpl.id);
         if (tplErr) return showToast('Erreur suppression règle : ' + tplErr.message);
 
         await cleanupOrphanNotificationsForTemplate(tpl, removedInstances);
@@ -742,7 +776,7 @@
               const toInsert = [];
               templates.forEach((tpl) => {
                 if (shouldGenerateOnDate(tpl, today)) {
-                  const targets = tpl.assigned_dog_id ? dogsList.filter((d) => d.id === tpl.assigned_dog_id) : dogsList;
+                  const targets = getTemplateTargetDogs(tpl, dogsList);
                   targets.forEach((d) => {
                     if (!instances.some((i) => i.template_id === tpl.id && i.dog_id === d.id && i.date_label === today)) {
                       toInsert.push({
@@ -783,18 +817,23 @@
 
       useEffect(() => {
         if (!sb) { setLoading(false); return; }
-        loadAllData(true);
+        let mounted = true;
+        loadAllData(true, undefined, undefined, true);
         syncNotifPrefsToSw(notifPrefs);
         const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
+          if (!mounted) return;
           if (event === 'SIGNED_OUT') {
-            setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home');
-          } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session && !authBusyRef.current) {
+            setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home'); setLoading(false);
+          } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session) {
             setCurrentUser((prev) => prev || { id: session.user.id, email: session.user.email });
-            loadAllData(false, session);
+            setLoading(false);
+            if (!authBusyRef.current) {
+              setTimeout(() => { if (mounted) loadAllData(false, session, undefined, true); }, 0);
+            }
           }
         });
-        const timer = setInterval(() => { if (!document.hidden) loadAllData(false); }, 12000);
-        return () => { subscription.unsubscribe(); clearInterval(timer); };
+        const timer = setInterval(() => { if (!document.hidden && mounted) loadAllData(false); }, 12000);
+        return () => { mounted = false; subscription.unsubscribe(); clearInterval(timer); };
       }, []);
 
       useEffect(() => {
@@ -883,11 +922,7 @@
             if (sentMap[key]) continue;
             sentMap[key] = now;
             changed = true;
-            await notify(
-              currentUser.id,
-              `Rappel : "${inst.title_snapshot}" expire à ${inst.deadline_time} (dans moins de 3 h).`,
-              'task'
-            );
+            await notify(currentUser.id, `Rappel : "${inst.title_snapshot}" expire à ${inst.deadline_time} (dans moins de 3 h).`, 'task');
           }
           if (changed) {
             try { localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(sentMap)); } catch (_) {}
@@ -954,14 +989,7 @@
         const totalDecisions = validatedTasks + failedTasks;
         const successRate = totalDecisions > 0 ? Math.round((validatedTasks / totalDecisions) * 100) : 0;
 
-        return {
-          validatedTasks,
-          failedTasks,
-          executedPunishments,
-          totalPunishments: logsScope.length,
-          successRate,
-          logsScope,
-        };
+        return { validatedTasks, failedTasks, executedPunishments, totalPunishments: logsScope.length, successRate, logsScope };
       }, [taskInstances, punishmentLogs, sanctionDogFilter, sanctionPeriod]);
 
       const sortedDates = useMemo(() => [...importantDates].sort((a, b) => {
@@ -986,35 +1014,22 @@
           .forEach((p) => {
             const label = (p.payer_name || '').trim() || 'Autre';
             const key = normalizeExternalKey(label);
-            const current = externalMap.get(key) || {
-              id: `ext_${key}`,
-              username: label,
-              points: 0,
-              total: 0,
-              isExternal: true,
-            };
+            const current = externalMap.get(key) || { id: `ext_${key}`, username: label, points: 0, total: 0, isExternal: true };
             current.total += Number(p.amount) || 0;
             externalMap.set(key, current);
           });
 
         const merged = [...byDog, ...externalMap.values()].sort((a, b) => b.total - a.total);
-
         const monthMap = {};
         validated.forEach((p) => {
           const k = p.paid_at.slice(0, 7);
           monthMap[k] = (monthMap[k] || 0) + Number(p.amount);
         });
-        const byMonth = Object.entries(monthMap)
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([month, sum]) => ({ month, sum }));
-
+        const byMonth = Object.entries(monthMap).sort(([a], [b]) => a.localeCompare(b)).map(([month, sum]) => ({ month, sum }));
         return { total, byDog: merged, byMonth };
       }, [payments, myDogs]);
 
-      const externalContributors = useMemo(
-        () => accounting.byDog.filter((d) => d.isExternal),
-        [accounting.byDog]
-      );
+      const externalContributors = useMemo(() => accounting.byDog.filter((d) => d.isExternal), [accounting.byDog]);
 
       const filteredValidatedPayments = useMemo(() => {
         return payments.filter((p) => {
@@ -1122,6 +1137,10 @@
           }
           setLoginEmail(''); setLoginPassword('');
           const session = res?.session || (await sb.auth.getSession()).data?.session;
+          if (session?.user) {
+            setCurrentUser((prev) => prev || { id: session.user.id, email: session.user.email });
+            setLoading(false);
+          }
           await loadAllData(true, session, null, true);
         } catch (err) {
           setAuthError('Erreur réseau : ' + (err?.message || 'Vérifiez vos 2 clés Supabase.'));
@@ -1183,9 +1202,19 @@
       const handleCreateTask = async (e) => {
         e.preventDefault();
         if (newTask.frequency === 'weekly' && newTask.daysOfWeek.length === 0) return showToast('Choisissez au moins un jour.');
+        if (myDogs.length === 0) return showToast('Aucun chien associé.');
+        if (!allDogsSelected && newTask.assignedDogIds.length === 0) {
+          return showToast('Sélectionnez au moins un chien ou cliquez sur « Tous ».');
+        }
+
         const today = todayIso();
-        const assignedId = newTask.assignedDogId === 'all' ? null : newTask.assignedDogId;
-        const payload = {
+        const targets = allDogsSelected
+          ? myDogs
+          : myDogs.filter((d) => newTask.assignedDogIds.includes(d.id));
+        const selectedIds = targets.map((d) => d.id);
+        const assignedId = allDogsSelected ? null : (targets.length === 1 ? targets[0].id : null);
+
+        const basePayload = {
           goddess_id: goddessId, title: newTask.title, description: newTask.description,
           deadline_time: newTask.deadlineTime, points_reward: Number(newTask.pointsReward) || 10,
           assigned_dog_id: assignedId, frequency: newTask.frequency, days_of_week: newTask.daysOfWeek,
@@ -1193,26 +1222,38 @@
           day_of_month: Math.min(28, Math.max(1, Number(newTask.dayOfMonth) || 1)),
           start_date: today, is_active: true
         };
-        const { data: createdTpl, error } = await sb.from('task_templates').insert(payload).select().single();
+
+        let { data: createdTpl, error } = await sb
+          .from('task_templates')
+          .insert({ ...basePayload, assigned_dog_ids: allDogsSelected ? null : selectedIds })
+          .select()
+          .single();
+
+        if (error && /assigned_dog_ids/i.test(error.message)) {
+          const fallback = await sb.from('task_templates').insert(basePayload).select().single();
+          createdTpl = fallback.data;
+          error = fallback.error;
+        }
         if (error) return showToast('Erreur création tâche : ' + error.message);
+
         if (createdTpl) {
           const todayObj = new Date(today + 'T12:00:00');
-          const createToday = payload.frequency === 'once' || payload.frequency === 'daily' || payload.frequency === 'interval' ||
-            (payload.frequency === 'weekly' && payload.days_of_week.includes(todayObj.getDay())) ||
-            (payload.frequency === 'monthly' && todayObj.getDate() === payload.day_of_month);
-          if (createToday) {
-            const targets = assignedId ? myDogs.filter((d) => d.id === assignedId) : myDogs;
-            if (targets.length > 0) {
-              await sb.from('task_instances').insert(targets.map((d) => ({
-                template_id: createdTpl.id, goddess_id: goddessId, dog_id: d.id,
-                title_snapshot: createdTpl.title, description_snapshot: createdTpl.description,
-                points_snapshot: createdTpl.points_reward, frequency_snapshot: formatFrequency(createdTpl),
-                date_label: today, deadline_time: createdTpl.deadline_time, status: 'pending', is_overdue: false
-              })));
-            }
+          const createToday = basePayload.frequency === 'once' || basePayload.frequency === 'daily' || basePayload.frequency === 'interval' ||
+            (basePayload.frequency === 'weekly' && basePayload.days_of_week.includes(todayObj.getDay())) ||
+            (basePayload.frequency === 'monthly' && todayObj.getDate() === basePayload.day_of_month);
+          if (createToday && targets.length > 0) {
+            await sb.from('task_instances').insert(targets.map((d) => ({
+              template_id: createdTpl.id, goddess_id: goddessId, dog_id: d.id,
+              title_snapshot: createdTpl.title, description_snapshot: createdTpl.description,
+              points_snapshot: createdTpl.points_reward, frequency_snapshot: formatFrequency(createdTpl),
+              date_label: today, deadline_time: createdTpl.deadline_time, status: 'pending', is_overdue: false
+            })));
           }
         }
-        setNewTask({ title: '', description: '', deadlineTime: '18:00', pointsReward: 25, assignedDogId: 'all', frequency: 'daily', daysOfWeek: [1, 3, 5], intervalDays: 3, dayOfMonth: 18 });
+        setNewTask({
+          title: '', description: '', deadlineTime: '18:00', pointsReward: 25,
+          assignedDogIds: [], frequency: 'daily', daysOfWeek: [1, 3, 5], intervalDays: 3, dayOfMonth: 18
+        });
         showToast('Tâche créée !');
         loadAllData(false);
       };
@@ -1273,22 +1314,10 @@
           const path = `${currentUser.id}/${inst.id}_${Date.now()}.jpg`;
           const { error: upErr } = await sb.storage.from('proofs').upload(path, blob, { contentType: 'image/jpeg' });
           if (inputEl) inputEl.value = '';
-          if (upErr) {
-            setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur upload : ' + upErr.message }));
-            return;
-          }
-
+          if (upErr) { setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur upload : ' + upErr.message })); return; }
           const { error: updErr } = await sb.from('task_instances').update({ status: 'submitted', proof_path: path, is_overdue: false }).eq('id', inst.id);
-          if (updErr) {
-            setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + updErr.message }));
-            return;
-          }
-
-          await notify(
-            goddessId,
-            `${currentUser.username} a envoyé une preuve photo pour "${inst.title_snapshot}" à valider.`,
-            'task'
-          );
+          if (updErr) { setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + updErr.message })); return; }
+          await notify(goddessId, `${currentUser.username} a envoyé une preuve photo pour "${inst.title_snapshot}" à valider.`, 'task');
           await loadAllData(false);
         } finally {
           setTaskBusyMap((p) => { const n = { ...p }; delete n[inst.id]; return n; });
@@ -1300,10 +1329,7 @@
         setTaskBusyMap((p) => ({ ...p, [inst.id]: 'validating' }));
         try {
           const { error } = await sb.from('task_instances').update({ status: 'validated', is_overdue: false }).eq('id', inst.id);
-          if (error) {
-            setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message }));
-            return;
-          }
+          if (error) { setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message })); return; }
           await sb.from('profiles').update({ points: (dog?.points || 0) + inst.points_snapshot }).eq('id', inst.dog_id);
           await notify(inst.dog_id, `Tâche validée ! +${inst.points_snapshot} pts reçus.`, 'task');
           await loadAllData(false);
@@ -1725,12 +1751,8 @@
                             <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-[#e7c86b] font-semibold"><Icons.Eye className="w-3.5 h-3.5" /> Ouvrir en grand</span>
                           </button>
                         )}
-                        {isValidating && (
-                          <div className="text-xs text-emerald-300 bg-emerald-950/60 rounded-xl px-3 py-2">Validation en cours...</div>
-                        )}
-                        {taskErrorMap[inst.id] && (
-                          <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>
-                        )}
+                        {isValidating && <div className="text-xs text-emerald-300 bg-emerald-950/60 rounded-xl px-3 py-2">Validation en cours...</div>}
+                        {taskErrorMap[inst.id] && <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>}
                         <div className="grid grid-cols-2 gap-2.5">
                           <button disabled={isValidating} onClick={() => handleValidateTaskProof(inst)} className="py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"><Icons.CheckCircle className="w-4 h-4" /> {isValidating ? 'Validation...' : 'Valider'}</button>
                           <button disabled={isValidating} onClick={() => openPenaltyModal(inst, 'reject')} className="py-2.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"><Icons.XCircle className="w-4 h-4" /> Refuser</button>
@@ -1853,24 +1875,70 @@
                   {newTask.frequency === 'weekly' && <div className="grid grid-cols-7 gap-1">{DAYS_OF_WEEK.map((d) => <button key={d.id} type="button" onClick={() => setNewTask((p) => ({ ...p, daysOfWeek: p.daysOfWeek.includes(d.id) ? p.daysOfWeek.filter((x) => x !== d.id) : [...p.daysOfWeek, d.id] }))} className={`py-2 rounded-lg text-[11px] font-bold border ${newTask.daysOfWeek.includes(d.id) ? 'gold-btn border-[#e7c86b]' : 'bg-[#070708] border-[#2c2518] text-[#9e947f]'}`}>{d.label}</button>)}</div>}
                   {newTask.frequency === 'interval' && <div className="flex items-center gap-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2"><span className="text-xs text-[#9e947f]">Tous les</span><input type="number" min="2" max="90" value={newTask.intervalDays} onChange={(e) => setNewTask({ ...newTask, intervalDays: e.target.value })} className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center text-xs font-bold" /><span className="text-xs text-[#9e947f]">jours</span></div>}
                   {newTask.frequency === 'monthly' && <div className="flex items-center gap-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2"><span className="text-xs text-[#9e947f]">Chaque mois le</span><input type="number" min="1" max="28" value={newTask.dayOfMonth} onChange={(e) => setNewTask({ ...newTask, dayOfMonth: e.target.value })} className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center text-xs font-bold" /></div>}
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <div><label className="text-[11px] text-[#9e947f]">Limite</label><input type="time" value={newTask.deadlineTime} onChange={(e) => setNewTask({ ...newTask, deadlineTime: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs" /></div>
                     <div><label className="text-[11px] text-[#9e947f]">Points</label><input type="number" value={newTask.pointsReward} onChange={(e) => setNewTask({ ...newTask, pointsReward: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs" /></div>
-                    <div><label className="text-[11px] text-[#9e947f]">Chien</label><select value={newTask.assignedDogId} onChange={(e) => setNewTask({ ...newTask, assignedDogId: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs"><option value="all">Tous</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select></div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] text-[#9e947f]">Chiens assignés</label>
+                      {myDogs.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllDogs}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                            allDogsSelected
+                              ? 'gold-btn border-[#e7c86b]'
+                              : 'bg-[#070708] border-[#3d321c] text-[#e7c86b] hover:bg-[#1a150b]'
+                          }`}
+                        >
+                          {allDogsSelected ? 'Tous sélectionnés' : 'Tous'}
+                        </button>
+                      )}
+                    </div>
+                    {myDogs.length === 0 ? (
+                      <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2">Aucun chien associé.</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5 bg-[#070708] border border-[#2c2518] rounded-xl p-2.5">
+                        {myDogs.map((d) => {
+                          const checked = newTask.assignedDogIds.includes(d.id);
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick={() => toggleDogSelection(d.id)}
+                              aria-pressed={checked}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                                checked
+                                  ? 'bg-[#1f190c] border-[#d4af37] text-[#f3e1a6]'
+                                  : 'bg-[#111114] border-[#2c2518] text-[#9e947f] hover:text-[#f5f2eb]'
+                              }`}
+                            >
+                              {checked ? '✓ ' : ''}{d.username}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                   <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Assigner la tâche</button>
                 </form>
                 <div className="space-y-2">
                   <SectionHeader icon={Icons.Repeat} iconClass="text-[#e7c86b]" title="Règles & Fréquences" count={taskTemplates.length} />
-                  {taskTemplates.map((tpl) => (
-                    <div key={tpl.id} className={`p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 ${tpl.is_active === false ? 'opacity-50' : ''}`}>
-                      <div><div className="text-sm font-semibold">{tpl.title}</div><div className="text-[11px] text-[#e7c86b] mt-0.5">{formatFrequency(tpl)} • avant {tpl.deadline_time}</div></div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {tpl.frequency !== 'once' && <button onClick={async () => { await sb.from('task_templates').update({ is_active: !tpl.is_active }).eq('id', tpl.id); loadAllData(false); }} className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${tpl.is_active === false ? 'bg-[#18181d] text-[#9e947f]' : 'bg-emerald-950/70 text-emerald-300'}`}>{tpl.is_active === false ? 'Pause' : 'Actif'}</button>}
-                        <button onClick={() => handleDeleteTaskTemplate(tpl)} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
+                  {taskTemplates.map((tpl) => {
+                    const targetLabel = Array.isArray(tpl.assigned_dog_ids) && tpl.assigned_dog_ids.length > 0
+                      ? myDogs.filter((d) => tpl.assigned_dog_ids.includes(d.id)).map((d) => d.username).join(', ')
+                      : (tpl.assigned_dog_id ? (myDogs.find((d) => d.id === tpl.assigned_dog_id)?.username || 'Chien') : 'Tous');
+                    return (
+                      <div key={tpl.id} className={`p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 ${tpl.is_active === false ? 'opacity-50' : ''}`}>
+                        <div><div className="text-sm font-semibold">{tpl.title}</div><div className="text-[11px] text-[#e7c86b] mt-0.5">{formatFrequency(tpl)} • avant {tpl.deadline_time} • {targetLabel}</div></div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {tpl.frequency !== 'once' && <button onClick={async () => { await sb.from('task_templates').update({ is_active: !tpl.is_active }).eq('id', tpl.id); loadAllData(false); }} className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${tpl.is_active === false ? 'bg-[#18181d] text-[#9e947f]' : 'bg-emerald-950/70 text-emerald-300'}`}>{tpl.is_active === false ? 'Pause' : 'Actif'}</button>}
+                          <button onClick={() => handleDeleteTaskTemplate(tpl)} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="space-y-2.5">
                   <SectionHeader icon={Icons.Clock} iconClass="text-[#9e947f]" title="Suivi" count={filteredGoddessTasks.length} />
@@ -1975,15 +2043,8 @@
                           <p className="text-xs text-[#b8afa0] mt-1">{inst.description_snapshot}</p>
                           <div className="text-[11px] text-[#e7c86b] mt-2 font-medium flex flex-wrap gap-2 items-center tabular-nums"><span>Avant {inst.deadline_time} ({inst.date_label})</span><span>• +{inst.points_snapshot} pts</span>{inst.frequency_snapshot && <span className="px-2 py-0.5 rounded-full bg-[#18181d] text-[#c7bea9] text-[10px]">{inst.frequency_snapshot}</span>}</div>
                         </div>
-                        {isUploading && (
-                          <div className="text-xs text-[#e7c86b] bg-[#1f190c] border border-[#d4af37]/40 rounded-xl px-3 py-2 flex items-center gap-2">
-                            <Icons.Refresh className="w-3.5 h-3.5 animate-spin shrink-0" />
-                            <span>Envoi de la preuve photo en cours...</span>
-                          </div>
-                        )}
-                        {taskErrorMap[inst.id] && (
-                          <div className="text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>
-                        )}
+                        {isUploading && <div className="text-xs text-[#e7c86b] bg-[#1f190c] border border-[#d4af37]/40 rounded-xl px-3 py-2 flex items-center gap-2"><Icons.Refresh className="w-3.5 h-3.5 animate-spin shrink-0" /><span>Envoi de la preuve photo en cours...</span></div>}
+                        {taskErrorMap[inst.id] && <div className="text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>}
                         {inst.status === 'pending' && !expiredNextDay && !pastDue && (
                           <div className="grid grid-cols-2 gap-2">
                             <label htmlFor={camId} className={`py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4" />{isUploading ? 'Envoi...' : 'Appareil photo'}</label>
