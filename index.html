@@ -221,6 +221,8 @@
       X: ({ className }) => <SvgIcon className={className}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></SvgIcon>,
       Settings: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></SvgIcon>,
       Download: ({ className }) => <SvgIcon className={className}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></SvgIcon>,
+      Refresh: ({ className }) => <SvgIcon className={className}><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></SvgIcon>,
+      UserMinus: ({ className }) => <SvgIcon className={className}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="22" x2="16" y1="11" y2="11"/></SvgIcon>,
     };
 
     const px = (cx, r, a) => cx + r * Math.cos(a);
@@ -298,6 +300,7 @@
 
     function App() {
       const [loading, setLoading] = useState(true);
+      const [refreshing, setRefreshing] = useState(false);
       const [authBusy, setAuthBusy] = useState(false);
       const [currentUser, setCurrentUser] = useState(null);
       const [linkedGoddess, setLinkedGoddess] = useState(null);
@@ -309,6 +312,8 @@
       const [rewards, setRewards] = useState([]);
       const [redemptions, setRedemptions] = useState([]);
       const [wheels, setWheels] = useState([]);
+      const [punishmentPresets, setPunishmentPresets] = useState([]);
+      const [newPresetLabel, setNewPresetLabel] = useState('');
       const [pendingSpins, setPendingSpins] = useState([]);
       const [punishmentLogs, setPunishmentLogs] = useState([]);
       const [importantDates, setImportantDates] = useState([]);
@@ -316,6 +321,10 @@
       const [csvDogFilter, setCsvDogFilter] = useState('all');
       const [csvFromDate, setCsvFromDate] = useState('');
       const [csvToDate, setCsvToDate] = useState('');
+      const [taskDogFilter, setTaskDogFilter] = useState('all');
+      const [taskStatusFilter, setTaskStatusFilter] = useState('all');
+      const [dogToRemove, setDogToRemove] = useState(null);
+      const [removingDog, setRemovingDog] = useState(false);
       const [notifications, setNotifications] = useState([]);
       const [pushEnabled, setPushEnabled] = useState(false);
       const [pushBusy, setPushBusy] = useState(false);
@@ -360,6 +369,8 @@
       const [newWheelName, setNewWheelName] = useState('');
       const [newSegment, setNewSegment] = useState({ label: '', color: '#d4af37' });
       const syncLock = useRef(false);
+      const loadInFlightRef = useRef(false);
+      const loadQueuedRef = useRef(false);
 
       const selectWheel = (id) => { selectedWheelIdRef.current = id; setSelectedWheelId(id); };
       const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 3200); };
@@ -450,6 +461,11 @@
 
       const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null) => {
         if (!sb) { setLoading(false); return; }
+        if (loadInFlightRef.current) {
+          loadQueuedRef.current = true;
+          return;
+        }
+        loadInFlightRef.current = true;
         try {
           let session = passedSession;
           if (session === undefined) {
@@ -487,7 +503,7 @@
           const gId = isG ? prof.id : prof.linked_goddess_id;
           if (!gId) { setLoading(false); return; }
 
-          const [pRes, lRes, wRes, tRes, tiRes, rRes, rdRes, whRes, psRes, plRes, dRes, payRes, nRes] = await Promise.all([
+          const [pRes, lRes, wRes, tRes, tiRes, rRes, rdRes, whRes, psRes, plRes, dRes, payRes, nRes, prRes] = await Promise.all([
             sb.from('profiles').select('*'),
             sb.from('payment_links').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('wishlist_items').select('*').eq('goddess_id', gId).order('created_at'),
@@ -500,7 +516,8 @@
             sb.from('punishment_logs').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }),
             sb.from('important_dates').select('*').eq('goddess_id', gId).order('event_date'),
             sb.from('payments').select('*').eq('goddess_id', gId).order('paid_at', { ascending: false }).order('created_at', { ascending: false }),
-            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(25)
+            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(25),
+            sb.from('punishment_presets').select('*').eq('goddess_id', gId).order('created_at').then((res) => (res.error ? { data: [] } : res))
           ]);
 
           const allProfiles = pRes.data || [];
@@ -514,6 +531,7 @@
           setTaskTemplates(templates);
           setRewards(rRes.data || []);
           setRedemptions(rdRes.data || []);
+          setPunishmentPresets(prRes.data || []);
           const wheelsData = whRes.data || [];
           setWheels(wheelsData);
           const wantedId = preferredWheelId || selectedWheelIdRef.current;
@@ -571,12 +589,28 @@
             });
             if (toInsert.length > 0) { await sb.from('task_instances').insert(toInsert); changed = true; }
             syncLock.current = false;
-            if (changed) loadAllData(false, session);
+            if (changed) {
+              loadInFlightRef.current = false;
+              await loadAllData(false, session);
+              return;
+            }
           }
         } catch (err) {
           setAuthError('Erreur : ' + (err?.message || 'Vérifiez vos clés Supabase.'));
         }
         setLoading(false);
+        loadInFlightRef.current = false;
+        if (loadQueuedRef.current) {
+          loadQueuedRef.current = false;
+          loadAllData(false);
+        }
+      };
+
+      const handleManualRefresh = async () => {
+        setRefreshing(true);
+        await loadAllData(true);
+        setRefreshing(false);
+        showToast('Données actualisées.');
       };
 
       useEffect(() => {
@@ -589,6 +623,38 @@
         const timer = setInterval(() => { if (!document.hidden) loadAllData(false); }, 12000);
         return () => { subscription.unsubscribe(); clearInterval(timer); };
       }, []);
+
+      // Temps réel Supabase (postgres_changes) ciblé
+      useEffect(() => {
+        if (!sb || !currentUser) return;
+        const gId = currentUser.role === 'goddess' ? currentUser.id : currentUser.linked_goddess_id;
+        if (!gId) return;
+
+        let debounceTimer = null;
+        const scheduleReload = () => {
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => loadAllData(false), 250);
+        };
+
+        const gTables = ['task_instances', 'punishment_logs', 'pending_wheel_spins', 'reward_redemptions', 'payments'];
+        const channels = gTables.map((tbl) =>
+          sb
+            .channel(`rt-${tbl}-${gId}`)
+            .on('postgres_changes', { event: '*', schema: 'public', table: tbl, filter: `goddess_id=eq.${gId}` }, scheduleReload)
+            .subscribe()
+        );
+
+        const notifChannel = sb
+          .channel(`rt-notifications-${currentUser.id}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `target_user_id=eq.${currentUser.id}` }, scheduleReload)
+          .subscribe();
+
+        return () => {
+          if (debounceTimer) clearTimeout(debounceTimer);
+          channels.forEach((ch) => sb.removeChannel(ch));
+          sb.removeChannel(notifChannel);
+        };
+      }, [currentUser?.id, currentUser?.role, currentUser?.linked_goddess_id]);
 
       useEffect(() => {
         if (activeTab === 'wheel' && wheels.length > 0) {
@@ -607,6 +673,17 @@
         () => sortTasksTodoFirst(isGoddess ? taskInstances : taskInstances.filter((t) => t.dog_id === currentUser?.id)),
         [isGoddess, taskInstances, currentUser?.id]
       );
+      const filteredGoddessTasks = useMemo(() => {
+        return visibleTasks.filter((inst) => {
+          if (taskDogFilter !== 'all' && inst.dog_id !== taskDogFilter) return false;
+          if (taskStatusFilter === 'todo') return inst.status === 'pending' && !isTaskPastDeadline(inst);
+          if (taskStatusFilter === 'submitted') return inst.status === 'submitted';
+          if (taskStatusFilter === 'late') return isTaskPastDeadline(inst) || inst.status === 'missed' || inst.status === 'rejected';
+          if (taskStatusFilter === 'validated') return inst.status === 'validated';
+          return true;
+        });
+      }, [visibleTasks, taskDogFilter, taskStatusFilter]);
+
       const visibleRedemptions = isGoddess ? redemptions : redemptions.filter((r) => r.dog_id === currentUser?.id);
       const visiblePunishments = isGoddess ? punishmentLogs : punishmentLogs.filter((l) => l.dog_id === currentUser?.id);
       const visiblePayments = isGoddess ? payments : payments.filter((p) => p.dog_id === currentUser?.id);
@@ -733,6 +810,31 @@
         if (error || !res?.ok) return showToast(res?.error || error?.message || 'Code invalide');
         setInviteInput(''); showToast(`Lié à ${res.goddess_name} !`); loadAllData(true);
       };
+      const handleConfirmUnlinkDog = async () => {
+        if (!dogToRemove || !isGoddess) return;
+        setRemovingDog(true);
+        try {
+          const target = dogToRemove;
+          let unlinked = false;
+          const { data: rpcRes, error: rpcErr } = await sb.rpc('unlink_dog_from_goddess', { target_dog_id: target.id });
+          if (!rpcErr && rpcRes?.ok) {
+            unlinked = true;
+          } else {
+            const { error: updErr } = await sb.from('profiles').update({ linked_goddess_id: null, points: 0 }).eq('id', target.id).eq('linked_goddess_id', goddessId);
+            if (updErr) throw updErr;
+            unlinked = true;
+          }
+          if (unlinked) {
+            await notify(target.id, `Votre association avec ${currentUser.username} a été retirée.`, 'system');
+            setDogToRemove(null);
+            showToast(`${target.username} a été dissocié.`);
+            await loadAllData(false);
+          }
+        } catch (err) {
+          showToast('Erreur dissociation : ' + (err?.message || err));
+        }
+        setRemovingDog(false);
+      };
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
         const pts = Math.floor(Number(amountRaw));
         const dog = myDogs.find((d) => d.id === dogId);
@@ -797,7 +899,7 @@
         }
         if (choice === 'preset') {
           const clean = (customPresetText || '').trim();
-          if (!clean) return showToast('Saisissez une punition prédéfinie.');
+          if (!clean) return showToast('Saisissez ou sélectionnez une punition prédéfinie.');
           const ok = await runSb(sb.from('task_instances').update({ status: 'rejected', is_overdue: false }).eq('id', inst.id));
           if (!ok) return;
           await sb.from('punishment_logs').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_name: 'Prédéfinie', result: clean, reason: reasonFull, date_label: todayIso(), status: 'pending' });
@@ -813,6 +915,13 @@
         setWheelTargetDogId(inst.dog_id); setPenaltyModal(null); setActiveTab('wheel');
         showToast('Roue prête : lancez le tirage pour notifier le résultat.');
         loadAllData(false);
+      };
+      const handleAddPreset = async (e) => {
+        e.preventDefault();
+        const label = newPresetLabel.trim();
+        if (!label) return;
+        const ok = await runSb(sb.from('punishment_presets').insert({ goddess_id: goddessId, label }), 'Modèle ajouté.');
+        if (ok) { setNewPresetLabel(''); loadAllData(false); }
       };
       const handleUploadProof = async (inst, file, inputEl) => {
         if (!file) return;
@@ -998,6 +1107,21 @@
             </div>
           )}
 
+          {dogToRemove && (
+            <div onClick={() => !removingDog && setDogToRemove(null)} className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-[#111114] border border-rose-800/70 p-5 space-y-4 shadow-2xl">
+                <div className="font-editorial text-2xl font-bold text-rose-200">Dissocier ce chien ?</div>
+                <p className="text-xs text-[#c7bea9] leading-relaxed">
+                  Voulez-vous vraiment retirer <strong className="text-[#f7f3e8]">{dogToRemove.username}</strong> de votre salon ? Son lien et son solde de points seront réinitialisés.
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <button type="button" disabled={removingDog} onClick={() => setDogToRemove(null)} className="py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-bold text-[#c7bea9]">Annuler</button>
+                  <button type="button" disabled={removingDog} onClick={handleConfirmUnlinkDog} className="py-2.5 rounded-xl bg-rose-900/90 border border-rose-600/60 text-rose-100 text-xs font-extrabold disabled:opacity-50">{removingDog ? 'Retrait...' : 'Confirmer'}</button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {penaltyModal && (
             <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
               <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-[#111114] border-t sm:border border-[#d4af37]/50 p-5 space-y-3.5 shadow-2xl ios-safe-bottom">
@@ -1010,8 +1134,25 @@
                   <button type="button" onClick={() => executePenaltyChoice('none')} className="w-full py-3 rounded-xl bg-[#18181d] border border-[#2c2518] text-[#c7bea9] text-xs font-bold">Ne rien faire</button>
                 </div>
                 {penaltyModal.showPresetInput && (
-                  <div className="space-y-2 pt-2 border-t border-[#2c2518]">
-                    <input type="text" autoFocus placeholder="Ex: Tribut 20€ ou 50 lignes" value={penaltyModal.presetText} onChange={(e) => setPenaltyModal((p) => ({ ...p, presetText: e.target.value }))} className="w-full bg-[#070708] border border-[#3d321c] rounded-xl px-3.5 py-2.5 text-sm" />
+                  <div className="space-y-2.5 pt-2 border-t border-[#2c2518]">
+                    {punishmentPresets.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] text-[#9e947f] font-semibold">Raccourcis (injection en 1 clic)</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {punishmentPresets.map((pr) => (
+                            <button
+                              key={pr.id}
+                              type="button"
+                              onClick={() => executePenaltyChoice('preset', pr.label)}
+                              className="px-3 py-1.5 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#f3e1a6] text-xs font-bold hover:bg-[#2b220f] transition"
+                            >
+                              {pr.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <input type="text" autoFocus placeholder="Ou saisie libre (ex: Tribut 20€)..." value={penaltyModal.presetText} onChange={(e) => setPenaltyModal((p) => ({ ...p, presetText: e.target.value }))} className="w-full bg-[#070708] border border-[#3d321c] rounded-xl px-3.5 py-2.5 text-sm" />
                     <button type="button" onClick={() => executePenaltyChoice('preset', penaltyModal.presetText)} className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Valider la punition prédéfinie</button>
                   </div>
                 )}
@@ -1099,6 +1240,9 @@
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                <button type="button" onClick={handleManualRefresh} disabled={refreshing} className="w-9 h-9 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b] flex items-center justify-center transition" title="Actualiser">
+                  <Icons.Refresh className={`w-4 h-4 ${refreshing ? 'animate-spin text-[#e7c86b]' : ''}`} />
+                </button>
                 {!pushEnabled && (
                   <button type="button" onClick={handleEnablePush} disabled={pushBusy} className="px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold transition gold-btn">
                     {pushBusy ? '...' : 'Activer push'}
@@ -1289,8 +1433,13 @@
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {myDogs.map((dog) => (
                         <div key={dog.id} className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2">
-                          <div className="font-bold text-sm truncate">{dog.username}</div>
-                          <div className="text-xs text-[#e7c86b] font-semibold tabular-nums shrink-0">{dog.points || 0} pts</div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm truncate">{dog.username}</div>
+                            <div className="text-xs text-[#e7c86b] font-semibold tabular-nums">{dog.points || 0} pts</div>
+                          </div>
+                          <button type="button" onClick={() => setDogToRemove(dog)} className="p-2 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition shrink-0" title="Dissocier ce chien">
+                            <Icons.UserMinus className="w-4 h-4" />
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -1323,6 +1472,7 @@
                           <div className="flex items-center gap-1.5">
                             <button type="button" onClick={() => handleDeductPoints(dog.id, 10, 'Sanction rapide')} disabled={(dog.points || 0) <= 0} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold tabular-nums disabled:opacity-30">-10</button>
                             <button type="button" onClick={() => handleDeductPoints(dog.id, 25, 'Sanction rapide')} disabled={(dog.points || 0) <= 0} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold tabular-nums disabled:opacity-30">-25</button>
+                            <button type="button" onClick={() => setDogToRemove(dog)} className="p-1.5 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition" title="Dissocier ce chien"><Icons.UserMinus className="w-4 h-4" /></button>
                           </div>
                         </div>
                       ))}</div>
@@ -1363,14 +1513,27 @@
                       <div><div className="text-sm font-semibold">{tpl.title}</div><div className="text-[11px] text-[#e7c86b] mt-0.5">{formatFrequency(tpl)} • avant {tpl.deadline_time}</div></div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {tpl.frequency !== 'once' && <button onClick={async () => { await sb.from('task_templates').update({ is_active: !tpl.is_active }).eq('id', tpl.id); loadAllData(false); }} className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${tpl.is_active === false ? 'bg-[#18181d] text-[#9e947f]' : 'bg-emerald-950/70 text-emerald-300'}`}>{tpl.is_active === false ? 'Pause' : 'Actif'}</button>}
-                        <button onClick={async () => { await sb.from('task_templates').delete().eq('id', tpl.id); showToast('Règle supprimée.'); loadAllData(false); }} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
+                        <button onClick={async () => { if (!window.confirm('Supprimer cette règle de tâche ?')) return; await sb.from('task_templates').delete().eq('id', tpl.id); showToast('Règle supprimée.'); loadAllData(false); }} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
                       </div>
                     </div>
                   ))}
                 </div>
-                <div className="space-y-2">
-                  <SectionHeader icon={Icons.Clock} iconClass="text-[#9e947f]" title="Suivi" count={visibleTasks.length} />
-                  {visibleTasks.map((inst) => {
+                <div className="space-y-2.5">
+                  <SectionHeader icon={Icons.Clock} iconClass="text-[#9e947f]" title="Suivi" count={filteredGoddessTasks.length} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select value={taskDogFilter} onChange={(e) => setTaskDogFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
+                      <option value="all">Tous les chiens</option>
+                      {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
+                    </select>
+                    <select value={taskStatusFilter} onChange={(e) => setTaskStatusFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
+                      <option value="all">Tous statuts</option>
+                      <option value="todo">À faire</option>
+                      <option value="submitted">Preuves à valider</option>
+                      <option value="late">Hors délai / Expirée</option>
+                      <option value="validated">Validées</option>
+                    </select>
+                  </div>
+                  {filteredGoddessTasks.map((inst) => {
                     const dog = myDogs.find((u) => u.id === inst.dog_id);
                     const pastDue = isTaskPastDeadline(inst);
                     const badge = pastDue ? 'bg-rose-950/70 text-rose-200' : ({ pending: 'bg-[#18181d] text-[#c7bea9]', submitted: inst.is_overdue ? 'bg-[#1f190c] text-[#e7c86b]' : 'bg-sky-950/70 text-sky-300', validated: 'bg-emerald-950/70 text-emerald-300', rejected: 'bg-rose-950/70 text-rose-200', missed: 'bg-[#18181d] text-[#9e947f]' }[inst.status]);
@@ -1406,7 +1569,7 @@
                   {rewards.length === 0 ? <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">Aucune récompense configurée.</div> : rewards.map((r) => (
                     <div key={r.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex justify-between items-center gap-3">
                       <div><div className="text-sm font-semibold">{r.title}</div>{r.description && <div className="text-xs text-[#9e947f]">{r.description}</div>}<div className="text-xs text-[#e7c86b] tabular-nums mt-0.5">{r.cost} points</div></div>
-                      <button onClick={async () => { await sb.from('rewards').delete().eq('id', r.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300 p-1"><Icons.Trash className="w-4 h-4" /></button>
+                      <button onClick={async () => { if (!window.confirm('Supprimer cette récompense ?')) return; await sb.from('rewards').delete().eq('id', r.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300 p-1"><Icons.Trash className="w-4 h-4" /></button>
                     </div>
                   ))}
                 </div>
@@ -1597,12 +1760,33 @@
                       <div className="flex items-center gap-1.5">
                         <select value={activeWheel?.id || ''} onChange={(e) => selectWheel(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-2.5 py-2 text-xs font-semibold max-w-[170px]">{wheels.map((w) => <option key={w.id} value={w.id}>{w.name}{w.is_default ? ' (Défaut)' : ''}</option>)}</select>
                         {activeWheel && !activeWheel.is_default && <button onClick={async () => { await sb.from('punishment_wheels').update({ is_default: false }).eq('goddess_id', goddessId); await sb.from('punishment_wheels').update({ is_default: true }).eq('id', activeWheel.id); showToast('Roue par défaut.'); loadAllData(false, undefined, activeWheel.id); }} className="px-2.5 py-2 rounded-xl bg-[#1f190c] text-[11px] font-semibold text-[#e7c86b]">Défaut</button>}
-                        {activeWheel && <button onClick={async () => { if (wheels.length <= 1) return showToast('Conservez au moins 1 roue.'); const rem = wheels.filter((w) => w.id !== activeWheel.id); await sb.from('punishment_wheels').delete().eq('id', activeWheel.id); showToast('Roue supprimée.'); loadAllData(false, undefined, rem[0]?.id); }} disabled={wheels.length <= 1} className="p-2 rounded-xl bg-[#111114] border border-[#2c2518] text-rose-300 disabled:opacity-30"><Icons.Trash className="w-4 h-4" /></button>}
+                        {activeWheel && <button onClick={async () => { if (wheels.length <= 1) return showToast('Conservez au moins 1 roue.'); if (!window.confirm('Supprimer cette roue ?')) return; const rem = wheels.filter((w) => w.id !== activeWheel.id); await sb.from('punishment_wheels').delete().eq('id', activeWheel.id); showToast('Roue supprimée.'); loadAllData(false, undefined, rem[0]?.id); }} disabled={wheels.length <= 1} className="p-2 rounded-xl bg-[#111114] border border-[#2c2518] text-rose-300 disabled:opacity-30"><Icons.Trash className="w-4 h-4" /></button>}
                       </div>
                     </div>
                     {pendingSpins.length > 0 && <div className="p-4 rounded-2xl bg-[#191309] border border-[#d4af37] space-y-1"><div className="text-[11px] font-bold uppercase tracking-wider text-[#e7c86b] tabular-nums">Punition à tirer ({pendingSpins.length})</div><div className="text-sm font-semibold text-[#f7f3e8]">{myDogs.find((u) => u.id === pendingSpins[0].dog_id)?.username} — {pendingSpins[0].reason}</div></div>}
                     <div className="flex items-center gap-2 bg-[#111114] border border-[#2c2518] rounded-2xl p-3"><span className="text-xs text-[#9e947f]">Chien ciblé :</span><select value={effectiveWheelDogId} onChange={(e) => setWheelTargetDogId(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-lg px-2.5 py-1.5 text-xs font-semibold">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select></div>
                     <div className="p-6 rounded-3xl bg-[#111114] border border-[#3d321c] flex flex-col items-center"><PunishmentWheelSpinner key={activeWheel?.id} wheel={activeWheel} buttonLabel={`Punir ${myDogs.find((u) => u.id === effectiveWheelDogId)?.username || 'ce chien'}`} onResult={handleGoddessWheelResult} /></div>
+
+                    <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                      <h3 className="font-editorial text-xl font-bold">Modèles de punitions prédéfinies</h3>
+                      <form onSubmit={handleAddPreset} className="flex gap-2">
+                        <input type="text" required placeholder="Ex: Tribut 25€, 100 lignes..." value={newPresetLabel} onChange={(e) => setNewPresetLabel(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                        <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0">+ Ajouter</button>
+                      </form>
+                      {punishmentPresets.length === 0 ? (
+                        <div className="text-xs text-[#9e947f]">Aucun raccourci enregistré.</div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {punishmentPresets.map((pr) => (
+                            <div key={pr.id} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border border-[#3d321c] bg-[#070708]">
+                              <span className="text-[#f3e1a6] font-medium">{pr.label}</span>
+                              <button type="button" onClick={async () => { await sb.from('punishment_presets').delete().eq('id', pr.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300">×</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="space-y-4 pt-2 border-t border-[#2c2518]">
                       <h3 className="font-editorial text-xl font-bold">Créer / Modifier / Supprimer les roues</h3>
                       <form onSubmit={async (e) => { e.preventDefault(); if (!newWheelName.trim()) return; const { data: cw } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name: newWheelName.trim(), is_default: false, segments: [{ id: 's1', label: 'Tribut 25€', color: '#0d0d10' }, { id: 's2', label: '100 lignes', color: '#d4af37' }] }).select().single(); setNewWheelName(''); if (cw) { selectWheel(cw.id); showToast('Roue créée !'); await loadAllData(false, undefined, cw.id); } }} className="flex gap-2"><input type="text" placeholder="Nom d'une nouvelle roue..." value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold">+ Créer</button></form>
