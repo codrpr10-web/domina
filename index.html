@@ -463,11 +463,16 @@
         const next = [...loadOfflineQueue(), item];
         saveOfflineQueue(next);
         setOfflineQueue(next);
-        showToast('Hors ligne : action mise en file (à renvoyer).');
+        showToast('Hors ligne : action mise en file (à renvoyer).', 2600);
       };
 
       const selectWheel = (id) => { selectedWheelIdRef.current = id; setSelectedWheelId(id); };
-      const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 3200); };
+      const toastTimerRef = useRef(null);
+      const showToast = (msg, durationMs = 3200) => {
+        setToast(msg);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), durationMs);
+      };
       const copyInviteCode = () => {
         if (!currentUser?.invite_code) return;
         navigator.clipboard?.writeText(currentUser.invite_code);
@@ -956,6 +961,7 @@
           document.removeEventListener('visibilitychange', onVisibility);
           subscription.unsubscribe();
           clearInterval(timer);
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         };
       }, []);
 
@@ -1403,6 +1409,31 @@
         }
       };
 
+      const callRpcFast = async (fnName, payload, timeoutMs = 3500) => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return { data: null, error: new Error('offline'), queuedFast: true };
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const req = sb.rpc(fnName, payload);
+          if (typeof req.abortSignal === 'function') {
+            req.abortSignal(controller.signal);
+          }
+          const res = await Promise.race([
+            req,
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('timeout')), timeoutMs)
+            ),
+          ]);
+          return res;
+        } catch (err) {
+          return { data: null, error: err };
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
       // RPC 1 : Retrait de points sécurisé côté serveur + repli hors ligne
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
         const pts = Math.floor(Number(amountRaw));
@@ -1417,7 +1448,7 @@
           return;
         }
 
-        const { data, error } = await sb.rpc('deduct_dog_points', payload);
+        const { data, error } = await callRpcFast('deduct_dog_points', payload, 3500);
         if (error) {
           if (isNetworkOrOfflineError(error)) {
             enqueueOfflineAction({ type: 'deduct_points', payload, meta: { dogId, message: fallbackMessage } });
@@ -1569,7 +1600,7 @@
             return;
           }
 
-          const { data, error } = await sb.rpc('validate_task_proof', payload);
+          const { data, error } = await callRpcFast('validate_task_proof', payload, 3500);
           if (error) {
             if (isNetworkOrOfflineError(error)) {
               enqueueOfflineAction({ type: 'validate_task', payload, meta });
@@ -1600,7 +1631,7 @@
           return;
         }
 
-        const { error } = await sb.rpc('redeem_reward', payload);
+        const { error } = await callRpcFast('redeem_reward', payload, 3500);
         if (error) {
           if (isNetworkOrOfflineError(error)) {
             enqueueOfflineAction({ type: 'redeem_reward', payload, meta });
