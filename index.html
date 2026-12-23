@@ -310,6 +310,7 @@
       const [loading, setLoading] = useState(true);
       const [refreshing, setRefreshing] = useState(false);
       const [authBusy, setAuthBusy] = useState(false);
+      const authBusyRef = useRef(false);
       const [currentUser, setCurrentUser] = useState(null);
       const [linkedGoddess, setLinkedGoddess] = useState(null);
       const [myDogs, setMyDogs] = useState([]);
@@ -391,6 +392,11 @@
       const syncLock = useRef(false);
       const loadInFlightRef = useRef(false);
       const loadQueuedRef = useRef(false);
+
+      const setAuthBusyState = (val) => {
+        authBusyRef.current = val;
+        setAuthBusy(val);
+      };
 
       const markTaskDecisionResolved = (taskId) => {
         if (!taskId) return;
@@ -562,29 +568,71 @@
         await sendPushToUser(targetUserId, 'Régence', message, './', `regence-${type}`, type);
       };
 
-      const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null) => {
+      const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null, force = false) => {
         if (!sb) { setLoading(false); return; }
-        if (loadInFlightRef.current) { loadQueuedRef.current = true; return; }
+        if (loadInFlightRef.current) {
+          loadQueuedRef.current = true;
+          if (!force) return;
+          let guard = 0;
+          while (loadInFlightRef.current && guard < 60) {
+            await new Promise((r) => setTimeout(r, 80));
+            guard += 1;
+          }
+          if (loadInFlightRef.current) return;
+        }
         loadInFlightRef.current = true;
         try {
           let session = passedSession;
           if (session === undefined) {
             const { data: sData, error: sErr } = await sb.auth.getSession();
-            if (sErr) throw sErr;
+            if (sErr) {
+              setAuthError('Session invalide : ' + sErr.message);
+              setCurrentUser(null);
+              setLoading(false);
+              return;
+            }
             session = sData.session;
           }
-          if (!session) { setCurrentUser(null); setLoading(false); return; }
+          if (!session) {
+            setCurrentUser(null);
+            setLoading(false);
+            return;
+          }
+
+          setAuthError('');
 
           let { data: prof, error: profErr } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
-          if (profErr) { setAuthError('Erreur base de données : ' + profErr.message); setLoading(false); return; }
+          if (profErr) {
+            setAuthError('Erreur lecture profil (RLS/SQL) : ' + profErr.message);
+            setLoading(false);
+            return;
+          }
           if (!prof) {
             const meta = session.user.user_metadata || {};
             const uRole = meta.role === 'goddess' ? 'goddess' : 'dog';
             const uName = (meta.username || session.user.email.split('@')[0] || 'Utilisateur').trim();
-            const uCode = uRole === 'goddess' ? uName.slice(0, 4).toUpperCase().replace(/[^A-Z0-9]/g, 'X') + '-' + Math.floor(100 + Math.random() * 900) : null;
-            const { data: inserted, error: insErr } = await sb.from('profiles').insert({ id: session.user.id, email: session.user.email, username: uName, role: uRole, invite_code: uCode }).select().single();
-            if (insErr) { setAuthError('Impossible de créer le profil : ' + insErr.message); setLoading(false); return; }
-            prof = inserted;
+            const suffix = `${Date.now().toString(36).slice(-3)}${Math.floor(10 + Math.random() * 89)}`;
+            const uCode = uRole === 'goddess'
+              ? (uName.slice(0, 4).toUpperCase().replace(/[^A-Z0-9]/g, 'X') || 'DEES') + '-' + suffix
+              : null;
+            const { data: upserted, error: insErr } = await sb
+              .from('profiles')
+              .upsert({
+                id: session.user.id,
+                email: session.user.email,
+                username: uName,
+                role: uRole,
+                invite_code: uCode,
+                points: 0,
+              }, { onConflict: 'id' })
+              .select()
+              .single();
+            if (insErr) {
+              setAuthError('Création profil refusée (vérifiez RLS INSERT sur profiles) : ' + insErr.message);
+              setLoading(false);
+              return;
+            }
+            prof = upserted;
             if (uRole === 'goddess') {
               await sb.from('punishment_wheels').insert({
                 goddess_id: prof.id, name: 'Roue des Punitions Classique', is_default: true,
@@ -652,7 +700,6 @@
           }));
           setTaskInstances(withUrls);
 
-          // Filtrage des notifications orphelines liées à une tâche supprimée
           const activeTitles = new Set([
             ...templates.map((t) => String(t.title || '').trim().toLowerCase()),
             ...instances.map((i) => String(i.title_snapshot || '').trim().toLowerCase()),
@@ -711,7 +758,7 @@
               if (toInsert.length > 0) { await sb.from('task_instances').insert(toInsert); changed = true; }
               if (changed) {
                 loadInFlightRef.current = false;
-                await loadAllData(false, session);
+                await loadAllData(false, session, preferredWheelId, true);
                 return;
               }
             } finally {
@@ -720,15 +767,16 @@
           }
         } catch (err) {
           setAuthError('Erreur : ' + (err?.message || 'Vérifiez vos clés Supabase.'));
+        } finally {
+          setLoading(false);
+          loadInFlightRef.current = false;
+          if (loadQueuedRef.current) { loadQueuedRef.current = false; loadAllData(false); }
         }
-        setLoading(false);
-        loadInFlightRef.current = false;
-        if (loadQueuedRef.current) { loadQueuedRef.current = false; loadAllData(false); }
       };
 
       const handleManualRefresh = async () => {
         setRefreshing(true);
-        await loadAllData(true);
+        await loadAllData(true, undefined, undefined, true);
         setRefreshing(false);
         showToast('Données actualisées.');
       };
@@ -737,8 +785,13 @@
         if (!sb) { setLoading(false); return; }
         loadAllData(true);
         syncNotifPrefsToSw(notifPrefs);
-        const { data: { subscription } } = sb.auth.onAuthStateChange((event) => {
-          if (event === 'SIGNED_OUT') { setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home'); }
+        const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
+          if (event === 'SIGNED_OUT') {
+            setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home');
+          } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session && !authBusyRef.current) {
+            setCurrentUser((prev) => prev || { id: session.user.id, email: session.user.email });
+            loadAllData(false, session);
+          }
         });
         const timer = setInterval(() => { if (!document.hidden) loadAllData(false); }, 12000);
         return () => { subscription.unsubscribe(); clearInterval(timer); };
@@ -807,7 +860,6 @@
         [isGoddess, taskInstances, currentUser?.id]
       );
 
-      // Rappels -3h avant deadline_time côté Chien
       useEffect(() => {
         if (!currentUser || isGoddess || !notifPrefs.task || !sb) return;
         const checkUpcomingDeadlines = async () => {
@@ -1032,26 +1084,50 @@
       const handleRegister = async (e) => {
         e.preventDefault(); setAuthError(''); setAuthSuccess('');
         if (regPassword.length < 6) return setAuthError('Mot de passe : 6 caractères minimum.');
-        setAuthBusy(true);
+        setAuthBusyState(true);
         try {
-          const { data: res, error } = await sb.auth.signUp({ email: regEmail.trim().toLowerCase(), password: regPassword, options: { data: { username: regUsername.trim(), role: regRole } } });
-          if (error) { setAuthError(error.message); setAuthBusy(false); return; }
-          if (!res.session) { setAuthSuccess('Compte créé ! Confirmez votre e-mail puis connectez-vous.'); setAuthTab('login'); setAuthBusy(false); return; }
+          const { data: res, error } = await sb.auth.signUp({
+            email: regEmail.trim().toLowerCase(),
+            password: regPassword,
+            options: { data: { username: regUsername.trim(), role: regRole } }
+          });
+          if (error) { setAuthError(error.message); return; }
+          if (!res.session) {
+            setAuthSuccess('Compte créé ! Confirmez votre e-mail puis connectez-vous.');
+            setAuthTab('login');
+            return;
+          }
           setRegEmail(''); setRegUsername(''); setRegPassword('');
-          await loadAllData(true, res.session);
+          await loadAllData(true, res.session, null, true);
           showToast('Compte créé !');
-        } catch (err) { setAuthError('Erreur réseau : ' + (err?.message || 'Vérifiez vos 2 clés Supabase.')); }
-        setAuthBusy(false);
+        } catch (err) {
+          setAuthError('Erreur réseau : ' + (err?.message || 'Vérifiez vos 2 clés Supabase.'));
+        } finally {
+          setAuthBusyState(false);
+        }
       };
       const handleLogin = async (e) => {
-        e.preventDefault(); setAuthError(''); setAuthSuccess(''); setAuthBusy(true);
+        e.preventDefault(); setAuthError(''); setAuthSuccess(''); setAuthBusyState(true);
         try {
-          const { data: res, error } = await sb.auth.signInWithPassword({ email: loginEmail.trim().toLowerCase(), password: loginPassword });
-          if (error) { setAuthError('Erreur : ' + error.message); setAuthBusy(false); return; }
+          const { data: res, error } = await sb.auth.signInWithPassword({
+            email: loginEmail.trim().toLowerCase(),
+            password: loginPassword
+          });
+          if (error) {
+            const msg = /email not confirmed/i.test(error.message)
+              ? 'Adresse e-mail non confirmée. Validez le lien reçu ou désactivez la confirmation dans Supabase.'
+              : 'Erreur : ' + error.message;
+            setAuthError(msg);
+            return;
+          }
           setLoginEmail(''); setLoginPassword('');
-          await loadAllData(true, res.session);
-        } catch (err) { setAuthError('Erreur réseau : ' + (err?.message || 'Vérifiez vos 2 clés Supabase.')); }
-        setAuthBusy(false);
+          const session = res?.session || (await sb.auth.getSession()).data?.session;
+          await loadAllData(true, session, null, true);
+        } catch (err) {
+          setAuthError('Erreur réseau : ' + (err?.message || 'Vérifiez vos 2 clés Supabase.'));
+        } finally {
+          setAuthBusyState(false);
+        }
       };
       const handleLogout = async () => {
         await sb.auth.signOut();
