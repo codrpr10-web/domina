@@ -403,6 +403,24 @@
         return true;
       };
 
+      const handleDeleteTaskTemplate = async (tpl) => {
+        if (!window.confirm('Supprimer cette règle de tâche et les tâches associées chez le chien ?')) return;
+        const { error: instErr } = await sb
+          .from('task_instances')
+          .delete()
+          .eq('template_id', tpl.id);
+        if (instErr) return showToast('Erreur suppression occurrences : ' + instErr.message);
+
+        const { error: tplErr } = await sb
+          .from('task_templates')
+          .delete()
+          .eq('id', tpl.id);
+        if (tplErr) return showToast('Erreur suppression règle : ' + tplErr.message);
+
+        showToast('Règle et tâches associées supprimées.');
+        loadAllData(false);
+      };
+
       const openRemoveDogModal = (dog) => { setUnlinkError(''); setDogToRemove(dog); };
       const closeRemoveDogModal = () => { if (removingDog) return; setUnlinkError(''); setDogToRemove(null); };
 
@@ -1582,7 +1600,7 @@
                       <div><div className="text-sm font-semibold">{tpl.title}</div><div className="text-[11px] text-[#e7c86b] mt-0.5">{formatFrequency(tpl)} • avant {tpl.deadline_time}</div></div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {tpl.frequency !== 'once' && <button onClick={async () => { await sb.from('task_templates').update({ is_active: !tpl.is_active }).eq('id', tpl.id); loadAllData(false); }} className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${tpl.is_active === false ? 'bg-[#18181d] text-[#9e947f]' : 'bg-emerald-950/70 text-emerald-300'}`}>{tpl.is_active === false ? 'Pause' : 'Actif'}</button>}
-                        <button onClick={async () => { if (!window.confirm('Supprimer cette règle de tâche ?')) return; await sb.from('task_templates').delete().eq('id', tpl.id); showToast('Règle supprimée.'); loadAllData(false); }} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
+                        <button onClick={() => handleDeleteTaskTemplate(tpl)} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
                       </div>
                     </div>
                   ))}
