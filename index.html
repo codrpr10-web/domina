@@ -1817,6 +1817,18 @@
                     <div className="flex items-center gap-2 bg-[#111114] border border-[#2c2518] rounded-2xl p-3"><span className="text-xs text-[#9e947f]">Chien ciblé :</span><select value={effectiveWheelDogId} onChange={(e) => setWheelTargetDogId(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-lg px-2.5 py-1.5 text-xs font-semibold">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select></div>
                     <div className="p-6 rounded-3xl bg-[#111114] border border-[#3d321c] flex flex-col items-center"><PunishmentWheelSpinner key={activeWheel?.id} wheel={activeWheel} buttonLabel={`Punir ${myDogs.find((u) => u.id === effectiveWheelDogId)?.username || 'ce chien'}`} onResult={handleGoddessWheelResult} /></div>
 
+                    <div className="space-y-4 pt-2 border-t border-[#2c2518]">
+                      <h3 className="font-editorial text-xl font-bold">Créer / Modifier / Supprimer les roues</h3>
+                      <form onSubmit={async (e) => { e.preventDefault(); if (!newWheelName.trim()) return; const { data: cw } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name: newWheelName.trim(), is_default: false, segments: [{ id: 's1', label: 'Tribut 25€', color: '#0d0d10' }, { id: 's2', label: '100 lignes', color: '#d4af37' }] }).select().single(); setNewWheelName(''); if (cw) { selectWheel(cw.id); showToast('Roue créée !'); await loadAllData(false, undefined, cw.id); } }} className="flex gap-2"><input type="text" placeholder="Nom d'une nouvelle roue..." value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold">+ Créer</button></form>
+                      {activeWheel && (
+                        <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                          <div className="text-xs font-semibold text-[#c7bea9]">Segments de "{activeWheel.name}"</div>
+                          <form onSubmit={async (e) => { e.preventDefault(); if (!newSegment.label.trim()) return; const next = [...(activeWheel.segments || []), { id: 'seg_' + Date.now(), ...newSegment }]; await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); setNewSegment({ label: '', color: '#d4af37' }); loadAllData(false, undefined, activeWheel.id); }} className="flex gap-2"><input type="text" required placeholder="Nouvelle punition..." value={newSegment.label} onChange={(e) => setNewSegment({ ...newSegment, label: e.target.value })} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><input type="color" value={newSegment.color} onChange={(e) => setNewSegment({ ...newSegment, color: e.target.value })} className="w-9 h-9 rounded-lg bg-[#070708] border border-[#2c2518]" /><button type="submit" className="px-3 py-2 rounded-xl gold-btn text-xs font-extrabold">+</button></form>
+                          <div className="flex flex-wrap gap-2">{(activeWheel.segments || []).map((seg, idx) => <div key={seg.id} className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs border border-[#3d321c] bg-[#070708]"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: NOIR_OR_PALETTE[idx % NOIR_OR_PALETTE.length] }} /><span>{seg.label}</span><button onClick={async () => { const next = activeWheel.segments.filter((s) => s.id !== seg.id); await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); loadAllData(false, undefined, activeWheel.id); }} className="text-[#7a7160]">×</button></div>)}</div>
+                        </div>
+                      )}
+                    </div>
+
                     <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
                       <h3 className="font-editorial text-xl font-bold">Modèles de punitions prédéfinies</h3>
                       <form onSubmit={handleAddPreset} className="flex gap-2">
@@ -1833,18 +1845,6 @@
                               <button type="button" onClick={async () => { await sb.from('punishment_presets').delete().eq('id', pr.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300">×</button>
                             </div>
                           ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-4 pt-2 border-t border-[#2c2518]">
-                      <h3 className="font-editorial text-xl font-bold">Créer / Modifier / Supprimer les roues</h3>
-                      <form onSubmit={async (e) => { e.preventDefault(); if (!newWheelName.trim()) return; const { data: cw } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name: newWheelName.trim(), is_default: false, segments: [{ id: 's1', label: 'Tribut 25€', color: '#0d0d10' }, { id: 's2', label: '100 lignes', color: '#d4af37' }] }).select().single(); setNewWheelName(''); if (cw) { selectWheel(cw.id); showToast('Roue créée !'); await loadAllData(false, undefined, cw.id); } }} className="flex gap-2"><input type="text" placeholder="Nom d'une nouvelle roue..." value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold">+ Créer</button></form>
-                      {activeWheel && (
-                        <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                          <div className="text-xs font-semibold text-[#c7bea9]">Segments de "{activeWheel.name}"</div>
-                          <form onSubmit={async (e) => { e.preventDefault(); if (!newSegment.label.trim()) return; const next = [...(activeWheel.segments || []), { id: 'seg_' + Date.now(), ...newSegment }]; await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); setNewSegment({ label: '', color: '#d4af37' }); loadAllData(false, undefined, activeWheel.id); }} className="flex gap-2"><input type="text" required placeholder="Nouvelle punition..." value={newSegment.label} onChange={(e) => setNewSegment({ ...newSegment, label: e.target.value })} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><input type="color" value={newSegment.color} onChange={(e) => setNewSegment({ ...newSegment, color: e.target.value })} className="w-9 h-9 rounded-lg bg-[#070708] border border-[#2c2518]" /><button type="submit" className="px-3 py-2 rounded-xl gold-btn text-xs font-extrabold">+</button></form>
-                          <div className="flex flex-wrap gap-2">{(activeWheel.segments || []).map((seg, idx) => <div key={seg.id} className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs border border-[#3d321c] bg-[#070708]"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: NOIR_OR_PALETTE[idx % NOIR_OR_PALETTE.length] }} /><span>{seg.label}</span><button onClick={async () => { const next = activeWheel.segments.filter((s) => s.id !== seg.id); await sb.from('punishment_wheels').update({ segments: next }).eq('id', activeWheel.id); loadAllData(false, undefined, activeWheel.id); }} className="text-[#7a7160]">×</button></div>)}</div>
                         </div>
                       )}
                     </div>
@@ -2003,3 +2003,4 @@
   </script>
 </body>
 </html>
+```[cite: 2]
