@@ -1,4 +1,4 @@
-const CACHE_VERSION = "regence-v2026-12-24-5";
+const CACHE_VERSION = "regence-v2026-12-24-6";
 const STATIC_ASSETS = ["./", "./index.html", "./manifest.json", "./icon-notif-v2.png"];
 
 let notifPrefs = {
@@ -20,6 +20,7 @@ function buildTargetUrl(data = {}) {
 }
 
 self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_VERSION).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
   );
@@ -27,7 +28,8 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys()
+    caches
+      .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
@@ -98,6 +100,13 @@ self.addEventListener("push", (event) => {
     return;
   }
 
+  try {
+    const parsedUrl = new URL(url, self.location.origin);
+    tab = tab || parsedUrl.searchParams.get("tab");
+    subtab = subtab || parsedUrl.searchParams.get("subtab");
+    filter = filter || parsedUrl.searchParams.get("filter");
+  } catch (_) {}
+
   const payloadData = { url, tab, subtab, filter, category };
 
   event.waitUntil(
@@ -124,11 +133,21 @@ self.addEventListener("notificationclick", (event) => {
   };
 
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
         if ("focus" in client) {
+          try {
+            await client.focus();
+          } catch (_) {}
           client.postMessage({ type: "DEEP_LINK", payload: deepLinkPayload });
-          return client.focus();
+          try {
+            const current = new URL(client.url);
+            const next = new URL(targetUrl, self.location.origin);
+            if (current.search !== next.search && "navigate" in client) {
+              await client.navigate(next.toString());
+            }
+          } catch (_) {}
+          return;
         }
       }
       if (clients.openWindow) {
