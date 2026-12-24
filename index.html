@@ -483,6 +483,7 @@
       const loadInFlightRef = useRef(false);
       const loadQueuedRef = useRef(false);
       const pendingDeepLinkRef = useRef(null);
+      const signedUrlCacheRef = useRef(new Map());
 
       const setAuthBusyState = (val) => {
         authBusyRef.current = val;
@@ -940,10 +941,20 @@
           setPayments(Array.isArray(payRes.data) ? payRes.data : []);
 
           const instances = tiRes.data || [];
+          const cache = signedUrlCacheRef.current;
+          const nowMs = Date.now();
           const withUrls = await Promise.all(instances.map(async (inst) => {
             if (!inst.proof_path) return inst;
+            const cached = cache.get(inst.proof_path);
+            if (cached && cached.expiresAt > nowMs) {
+              return { ...inst, signedUrl: cached.url };
+            }
             const { data: signed } = await sb.storage.from('proofs').createSignedUrl(inst.proof_path, 3600);
-            return { ...inst, signedUrl: signed?.signedUrl || null };
+            const url = signed?.signedUrl || null;
+            if (url) {
+              cache.set(inst.proof_path, { url, expiresAt: nowMs + 50 * 60 * 1000 });
+            }
+            return { ...inst, signedUrl: url };
           }));
           setTaskInstances(withUrls);
 
@@ -1105,10 +1116,14 @@
         const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
           if (!mounted) return;
           if (event === 'SIGNED_OUT') {
-            setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setJournalModalOpen(false); setActiveTab('home'); setLoading(false);
+            signedUrlCacheRef.current.clear(); setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setJournalModalOpen(false); setActiveTab('home'); setLoading(false);
           } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session) {
-            setCurrentUser((prev) => prev || { id: session.user.id, email: session.user.email });
+            setCurrentUser((prev) => {
+              if (event === 'TOKEN_REFRESHED' && prev?.id === session.user.id) return prev;
+              return prev || { id: session.user.id, email: session.user.email };
+            });
             setLoading(false);
+            if (event === 'TOKEN_REFRESHED') return;
             if (!authBusyRef.current) {
               setTimeout(() => {
                 if (!mounted) return;
@@ -1123,7 +1138,7 @@
             if (navigator.onLine && loadOfflineQueue().length > 0) flushOfflineQueue();
             loadAllData(false);
           }
-        }, 12000);
+        }, 60000);
         return () => {
           mounted = false;
           window.removeEventListener('online', onOnline);
@@ -1142,7 +1157,7 @@
         let debounceTimer = null;
         const scheduleReload = () => {
           if (debounceTimer) clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(() => loadAllData(false), 150);
+          debounceTimer = setTimeout(() => loadAllData(false), 400);
         };
 
         const gTables = ['punishment_logs', 'pending_wheel_spins', 'reward_redemptions', 'payments'];
