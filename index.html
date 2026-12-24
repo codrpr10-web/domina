@@ -57,28 +57,7 @@
   <div id="root"></div>
   <script>
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').then((reg) => {
-          window.__regenceSwReg = reg;
-          const notifyWaiting = (worker) => {
-            if (!worker) return;
-            window.__regenceWaitingWorker = worker;
-            window.dispatchEvent(new CustomEvent('regence:sw-update-available', { detail: { worker, registration: reg } }));
-          };
-          if (reg.waiting && navigator.serviceWorker.controller) {
-            notifyWaiting(reg.waiting);
-          }
-          reg.addEventListener('updatefound', () => {
-            const installing = reg.installing;
-            if (!installing) return;
-            installing.addEventListener('statechange', () => {
-              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                notifyWaiting(installing);
-              }
-            });
-          });
-        }).catch(() => {});
-      });
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
     }
   </script>
   <script type="text/babel">
@@ -453,9 +432,6 @@
       const [activeTab, setActiveTab] = useState('home');
       const [goddessSubTab, setGoddessSubTab] = useState('payments');
       const [toast, setToast] = useState(null);
-      const [updateAvailable, setUpdateAvailable] = useState(false);
-      const waitingWorkerRef = useRef(null);
-      const reloadingSwRef = useRef(false);
       const [notifOpen, setNotifOpen] = useState(false);
       const [notifSettingsOpen, setNotifSettingsOpen] = useState(false);
       const [notifPrefs, setNotifPrefs] = useState(() => {
@@ -538,64 +514,6 @@
 
       const selectWheel = (id) => { selectedWheelIdRef.current = id; setSelectedWheelId(id); };
       const toastTimerRef = useRef(null);
-
-      useEffect(() => {
-        if (!('serviceWorker' in navigator)) return;
-
-        const onControllerChange = () => {
-          if (reloadingSwRef.current) return;
-          reloadingSwRef.current = true;
-          window.location.reload();
-        };
-        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
-
-        const onUpdateEvent = (ev) => {
-          const worker = ev?.detail?.worker || window.__regenceWaitingWorker || null;
-          if (worker) waitingWorkerRef.current = worker;
-          setUpdateAvailable(true);
-        };
-        window.addEventListener('regence:sw-update-available', onUpdateEvent);
-
-        if (window.__regenceWaitingWorker && navigator.serviceWorker.controller) {
-          waitingWorkerRef.current = window.__regenceWaitingWorker;
-          setUpdateAvailable(true);
-        }
-
-        navigator.serviceWorker.ready.then((reg) => {
-          if (reg.waiting && navigator.serviceWorker.controller) {
-            waitingWorkerRef.current = reg.waiting;
-            setUpdateAvailable(true);
-          }
-          reg.addEventListener('updatefound', () => {
-            const installing = reg.installing;
-            if (!installing) return;
-            installing.addEventListener('statechange', () => {
-              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                waitingWorkerRef.current = installing;
-                setUpdateAvailable(true);
-              }
-            });
-          });
-        }).catch(() => {});
-
-        return () => {
-          navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-          window.removeEventListener('regence:sw-update-available', onUpdateEvent);
-        };
-      }, []);
-
-      const handleApplyUpdate = () => {
-        const worker = waitingWorkerRef.current || window.__regenceWaitingWorker || window.__regenceSwReg?.waiting;
-        if (worker) {
-          try {
-            worker.postMessage({ type: 'SKIP_WAITING' });
-            return;
-          } catch (_) {}
-        }
-        if (reloadingSwRef.current) return;
-        reloadingSwRef.current = true;
-        window.location.reload();
-      };
       const showToast = (msg, durationMs = 3200) => {
         setToast(msg);
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -982,7 +900,7 @@
           if (!gId) { setLoading(false); return; }
 
           const [pRes, lRes, wRes, tRes, tiRes, rRes, rdRes, whRes, psRes, plRes, dRes, payRes, nRes, prRes] = await Promise.all([
-            sb.from('profiles').select('id, email, username, role, invite_code, points, linked_goddess_id').or_(`id.eq.${prof.id},linked_goddess_id.eq.${gId},id.eq.${gId}`),
+            sb.from('profiles').select('*'),
             sb.from('payment_links').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('wishlist_items').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('task_templates').select('*').eq('goddess_id', gId).order('created_at'),
@@ -2428,23 +2346,6 @@
               </div>
             </div>
           </header>
-
-          {updateAvailable && (
-            <div className="max-w-xl mx-auto px-4 pt-3">
-              <div className="p-3 rounded-2xl bg-[#1b1509] border border-[#d4af37] flex items-center justify-between gap-3 shadow-[0_8px_24px_rgba(212,175,55,0.18)]">
-                <span className="text-xs font-semibold text-[#f7e7b4]">
-                  Nouvelle version disponible
-                </span>
-                <button
-                  type="button"
-                  onClick={handleApplyUpdate}
-                  className="px-3.5 py-1.5 rounded-xl gold-btn text-xs font-extrabold shrink-0 active:scale-[0.98]"
-                >
-                  Recharger
-                </button>
-              </div>
-            </div>
-          )}
 
           <main className="max-w-xl mx-auto px-4 pt-5 space-y-6">
             <MainErrorBoundary resetKey={`${activeTab}-${goddessSubTab}`} onRetry={() => loadAllData(false)}>
