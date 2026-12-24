@@ -1,4 +1,4 @@
-const CACHE_VERSION = "regence-v2026-12-24-6";
+const CACHE_VERSION = "regence-v2026-12-24-7";
 const STATIC_ASSETS = ["./", "./index.html", "./manifest.json", "./icon-notif-v2.png"];
 
 let notifPrefs = {
@@ -10,26 +10,25 @@ let notifPrefs = {
 };
 
 function buildTargetUrl(data = {}) {
+  if (data.url) return data.url;
   const params = new URLSearchParams();
   if (data.tab) params.set("tab", data.tab);
   if (data.subtab) params.set("subtab", data.subtab);
   if (data.filter) params.set("filter", data.filter);
   const query = params.toString();
-  if (query) return `./?${query}`;
-  return data.url || "./";
+  return query ? `./?${query}` : "./";
 }
 
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_VERSION).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
   );
+  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
+    caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
@@ -52,6 +51,25 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Navigation requests (index.html / ./): network-first with safe fallback
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_VERSION).then((c) => c.put("./index.html", copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await caches.match("./index.html") || await caches.match("./");
+          return cached || new Response("Hors ligne", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        })
+    );
+    return;
+  }
 
   event.respondWith(
     fetch(event.request)
@@ -100,13 +118,6 @@ self.addEventListener("push", (event) => {
     return;
   }
 
-  try {
-    const parsedUrl = new URL(url, self.location.origin);
-    tab = tab || parsedUrl.searchParams.get("tab");
-    subtab = subtab || parsedUrl.searchParams.get("subtab");
-    filter = filter || parsedUrl.searchParams.get("filter");
-  } catch (_) {}
-
   const payloadData = { url, tab, subtab, filter, category };
 
   event.waitUntil(
@@ -124,34 +135,40 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const targetUrl = buildTargetUrl(data);
-  const deepLinkPayload = {
-    url: targetUrl,
-    tab: data.tab || null,
-    subtab: data.subtab || null,
-    filter: data.filter || null,
-    category: data.category || "system",
-  };
+  const resolvedUrl = new URL(targetUrl, self.location.origin).href;
 
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
         if ("focus" in client) {
-          try {
-            await client.focus();
-          } catch (_) {}
-          client.postMessage({ type: "DEEP_LINK", payload: deepLinkPayload });
-          try {
-            const current = new URL(client.url);
-            const next = new URL(targetUrl, self.location.origin);
-            if (current.search !== next.search && "navigate" in client) {
-              await client.navigate(next.toString());
+          await client.focus();
+          const currentUrl = new URL(client.url);
+          const targetObj = new URL(resolvedUrl);
+          const sameOrigin = currentUrl.origin === targetObj.origin;
+          const sameSearch = currentUrl.search === targetObj.search && currentUrl.pathname === targetObj.pathname;
+
+          if (sameOrigin && sameSearch) {
+            client.postMessage({
+              type: "DEEP_LINK",
+              payload: { ...data, url: targetUrl },
+            });
+            return;
+          }
+
+          if (sameOrigin) {
+            client.postMessage({
+              type: "DEEP_LINK",
+              payload: { ...data, url: targetUrl },
+            });
+            if ("navigate" in client) {
+              return client.navigate(resolvedUrl).catch(() => {});
             }
-          } catch (_) {}
-          return;
+            return;
+          }
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
+        return clients.openWindow(resolvedUrl);
       }
     })
   );
