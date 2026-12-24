@@ -67,6 +67,7 @@
     const PUSH_FUNCTION_NAME = 'smooth-endpoint';
     const REMINDER_STORAGE_KEY = 'regence_rem_3h_v1';
     const OFFLINE_QUEUE_KEY = 'regence_offline_queue_v1';
+    const DAILY_SYNC_KEY = 'regence_daily_sync_v1';
 
     const VALID_TABS = new Set(['home', 'tasks', 'rewards', 'wheel', 'goddess_space', 'accounting', 'payments']);
     const VALID_SUBTABS = new Set(['payments', 'wishlist', 'dates']);
@@ -391,6 +392,8 @@
       const [wishlist, setWishlist] = useState([]);
       const [taskTemplates, setTaskTemplates] = useState([]);
       const [taskInstances, setTaskInstances] = useState([]);
+      const [historyLimit, setHistoryLimit] = useState(120);
+      const [draftProofs, setDraftProofs] = useState({});
       const [taskBusyMap, setTaskBusyMap] = useState({});
       const [taskErrorMap, setTaskErrorMap] = useState({});
       const [resolvedTaskIds, setResolvedTaskIds] = useState(() => {
@@ -534,6 +537,60 @@
       const isGoddess = currentUser?.role === 'goddess';
       const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
 
+      const getSignedProofUrl = async (proofPath) => {
+        if (!proofPath || !sb) return null;
+        const cache = signedUrlCacheRef.current;
+        const nowMs = Date.now();
+        const cached = cache.get(proofPath);
+        if (cached && cached.expiresAt > nowMs) return cached.url;
+        const { data: signed } = await sb.storage.from('proofs').createSignedUrl(proofPath, 3600);
+        const url = signed?.signedUrl || null;
+        if (url) cache.set(proofPath, { url, expiresAt: nowMs + 50 * 60 * 1000 });
+        return url;
+      };
+
+      const openProofLightbox = async (inst) => {
+        if (inst?.signedUrl) {
+          setLightboxUrl(inst.signedUrl);
+          return;
+        }
+        if (!inst?.proof_path) return;
+        showToast('Chargement de la preuve...', 1400);
+        const url = await getSignedProofUrl(inst.proof_path);
+        if (url) {
+          setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, signedUrl: url } : t)));
+          setLightboxUrl(url);
+        } else {
+          showToast('Impossible de charger la preuve.');
+        }
+      };
+
+      const prepareProofDraft = async (inst, file, inputEl) => {
+        if (!file) return;
+        if (isTaskExpiredNextDay(inst) || isTaskPastDeadline(inst)) {
+          if (inputEl) inputEl.value = '';
+          return setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Heure limite dépassée : remplissage impossible.' }));
+        }
+        setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
+        const blob = await compressImageToBlob(file, 800);
+        if (inputEl) inputEl.value = '';
+        const previewUrl = URL.createObjectURL(blob);
+        const sizeKb = Math.max(1, Math.round((blob.size || 0) / 1024));
+        setDraftProofs((prev) => {
+          if (prev[inst.id]?.previewUrl) URL.revokeObjectURL(prev[inst.id].previewUrl);
+          return { ...prev, [inst.id]: { blob, previewUrl, sizeKb } };
+        });
+      };
+
+      const clearProofDraft = (taskId) => {
+        setDraftProofs((prev) => {
+          if (prev[taskId]?.previewUrl) URL.revokeObjectURL(prev[taskId].previewUrl);
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+      };
+
       // --- DEEP LINKS SECURISES PAR ROLE ---
       const normalizeTabForRole = (tab, role) => {
         if (!tab || !VALID_TABS.has(tab)) return null;
@@ -614,7 +671,6 @@
           loadAllData(false);
         }
       };
-      // --- FIN DEEP LINKS ---
 
       const allDogIds = useMemo(() => myDogs.map((d) => d.id), [myDogs]);
       const allDogsSelected = allDogIds.length > 0 && allDogIds.every((id) => newTask.assignedDogIds.includes(id));
@@ -761,18 +817,10 @@
           }
           return { tab: 'tasks', filter: 'all', subtab: null };
         }
-        if (type === 'punishment') {
-          return { tab: 'wheel', filter: null, subtab: null };
-        }
-        if (type === 'reward') {
-          return { tab: 'rewards', filter: null, subtab: null };
-        }
-        if (type === 'payment') {
-          return { tab: isTargetGoddess ? 'accounting' : 'payments', filter: null, subtab: null };
-        }
-        if (type === 'points') {
-          return { tab: 'home', filter: null, subtab: null };
-        }
+        if (type === 'punishment') return { tab: 'wheel', filter: null, subtab: null };
+        if (type === 'reward') return { tab: 'rewards', filter: null, subtab: null };
+        if (type === 'payment') return { tab: isTargetGoddess ? 'accounting' : 'payments', filter: null, subtab: null };
+        if (type === 'points') return { tab: 'home', filter: null, subtab: null };
         return { tab: 'home', filter: null, subtab: null };
       };
 
@@ -815,7 +863,7 @@
         await sendPushToUser(targetUserId, 'Régence', message, meta, `regence-${type}`, type);
       };
 
-      const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null, force = false) => {
+      const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null, force = false, limitOverride = null) => {
         if (!sb) { setLoading(false); return; }
         if (loadInFlightRef.current) {
           loadQueuedRef.current = true;
@@ -898,20 +946,21 @@
           const gId = isG ? prof.id : prof.linked_goddess_id;
           if (!gId) { setLoading(false); return; }
 
+          const activeLimit = limitOverride || historyLimit;
           const [pRes, lRes, wRes, tRes, tiRes, rRes, rdRes, whRes, psRes, plRes, dRes, payRes, nRes, prRes] = await Promise.all([
-            sb.from('profiles').select('*'),
+            sb.from('profiles').select('id, username, role, linked_goddess_id, invite_code, points'),
             sb.from('payment_links').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('wishlist_items').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('task_templates').select('*').eq('goddess_id', gId).order('created_at'),
-            sb.from('task_instances').select('*').eq('goddess_id', gId).order('date_label', { ascending: false }).order('created_at', { ascending: false }),
+            sb.from('task_instances').select('*').eq('goddess_id', gId).order('date_label', { ascending: false }).order('created_at', { ascending: false }).limit(activeLimit),
             sb.from('rewards').select('*').eq('goddess_id', gId).order('cost'),
-            sb.from('reward_redemptions').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }),
+            sb.from('reward_redemptions').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }).limit(activeLimit),
             sb.from('punishment_wheels').select('*').eq('goddess_id', gId).order('created_at'),
             isG ? sb.from('pending_wheel_spins').select('*').eq('goddess_id', gId).order('created_at') : Promise.resolve({ data: [] }),
-            sb.from('punishment_logs').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }),
+            sb.from('punishment_logs').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }).limit(activeLimit),
             sb.from('important_dates').select('*').eq('goddess_id', gId).order('event_date'),
-            sb.from('payments').select('*').eq('goddess_id', gId).order('paid_at', { ascending: false }).order('created_at', { ascending: false }),
-            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(60),
+            sb.from('payments').select('*').eq('goddess_id', gId).order('paid_at', { ascending: false }).order('created_at', { ascending: false }).limit(activeLimit),
+            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(50),
             sb.from('punishment_presets').select('*').eq('goddess_id', gId).order('created_at').then((res) => (res.error ? { data: [] } : res))
           ]);
 
@@ -942,20 +991,25 @@
           const instances = tiRes.data || [];
           const cache = signedUrlCacheRef.current;
           const nowMs = Date.now();
-          const withUrls = await Promise.all(instances.map(async (inst) => {
+          const withCachedUrls = instances.map((inst) => {
             if (!inst.proof_path) return inst;
             const cached = cache.get(inst.proof_path);
-            if (cached && cached.expiresAt > nowMs) {
-              return { ...inst, signedUrl: cached.url };
+            return (cached && cached.expiresAt > nowMs) ? { ...inst, signedUrl: cached.url } : inst;
+          });
+          setTaskInstances(withCachedUrls);
+
+          // Précharge uniquement les preuves soumises récentes en arrière-plan (sans bloquer l'ouverture)
+          if (isG) {
+            const submittedToSign = instances.filter((i) => i.status === 'submitted' && i.proof_path).slice(0, 8);
+            if (submittedToSign.length > 0) {
+              Promise.all(submittedToSign.map(async (inst) => ({ id: inst.id, url: await getSignedProofUrl(inst.proof_path) }))).then((pairs) => {
+                const map = new Map(pairs.filter((x) => x.url).map((x) => [x.id, x.url]));
+                if (map.size > 0) {
+                  setTaskInstances((prev) => prev.map((t) => (map.has(t.id) ? { ...t, signedUrl: map.get(t.id) } : t)));
+                }
+              }).catch(() => {});
             }
-            const { data: signed } = await sb.storage.from('proofs').createSignedUrl(inst.proof_path, 3600);
-            const url = signed?.signedUrl || null;
-            if (url) {
-              cache.set(inst.proof_path, { url, expiresAt: nowMs + 50 * 60 * 1000 });
-            }
-            return { ...inst, signedUrl: url };
-          }));
-          setTaskInstances(withUrls);
+          }
 
           const activeTitles = new Set([
             ...templates.map((t) => String(t.title || '').trim().toLowerCase()),
@@ -978,10 +1032,14 @@
           );
           setNotifications(cleanedNotifs);
 
-          if (isG && runDailySync && !syncLock.current && dogsList.length > 0) {
+          const today = todayIso();
+          let lastSyncedDay = '';
+          try { lastSyncedDay = localStorage.getItem(DAILY_SYNC_KEY) || ''; } catch (_) {}
+          const shouldRunDaily = isG && (runDailySync || lastSyncedDay !== today) && !syncLock.current && dogsList.length > 0;
+
+          if (shouldRunDaily) {
             syncLock.current = true;
             try {
-              const today = todayIso();
               let changed = false;
               const expiredNextDayInstances = instances.filter((i) => i.status === 'pending' && i.date_label < today);
               const expiredIds = expiredNextDayInstances.map((i) => i.id);
@@ -1013,9 +1071,10 @@
                 }
               });
               if (toInsert.length > 0) { await sb.from('task_instances').insert(toInsert); changed = true; }
+              try { localStorage.setItem(DAILY_SYNC_KEY, today); } catch (_) {}
               if (changed) {
                 loadInFlightRef.current = false;
-                await loadAllData(false, session, preferredWheelId, true);
+                await loadAllData(false, session, preferredWheelId, true, activeLimit);
                 return;
               }
             } finally {
@@ -1095,10 +1154,19 @@
         showToast('Données actualisées.');
       };
 
+      const handleLoadMoreHistory = async () => {
+        const nextLimit = historyLimit + 120;
+        setHistoryLimit(nextLimit);
+        setRefreshing(true);
+        await loadAllData(false, undefined, undefined, true, nextLimit);
+        setRefreshing(false);
+        showToast(`Historique étendu (${nextLimit} max).`);
+      };
+
       useEffect(() => {
         if (!sb) { setLoading(false); return; }
         let mounted = true;
-        loadAllData(true, undefined, undefined, true);
+        loadAllData(false, undefined, undefined, true);
         syncNotifPrefsToSw(notifPrefs);
         const onOnline = () => {
           if (!mounted) return;
@@ -1156,7 +1224,7 @@
         let debounceTimer = null;
         const scheduleReload = () => {
           if (debounceTimer) clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(() => loadAllData(false), 400);
+          debounceTimer = setTimeout(() => loadAllData(false), 500);
         };
 
         const gTables = ['punishment_logs', 'pending_wheel_spins', 'reward_redemptions', 'payments'];
@@ -1174,6 +1242,11 @@
             if (!row?.goddess_id || row.goddess_id === gId) {
               if (payload.eventType === 'DELETE' && payload.old?.id) {
                 setTaskInstances((prev) => prev.filter((inst) => inst.id !== payload.old.id));
+                return;
+              }
+              if (payload.eventType === 'UPDATE' && payload.new?.id) {
+                setTaskInstances((prev) => prev.map((inst) => (inst.id === payload.new.id ? { ...inst, ...payload.new } : inst)));
+                return;
               }
               scheduleReload();
             }
@@ -1286,41 +1359,20 @@
 
         const validatedTasks = visibleTasks
           .filter((t) => t.status === 'validated' && inPeriod(t.date_label))
-          .map((t) => ({
-            id: `task_${t.id}`,
-            date: t.date_label || '',
-            title: t.title_snapshot,
-            frequency: t.frequency_snapshot || '',
-            pointsDelta: Number(t.points_snapshot) || 0,
-          }));
-
+          .map((t) => ({ id: `task_${t.id}`, date: t.date_label || '', title: t.title_snapshot, frequency: t.frequency_snapshot || '', pointsDelta: Number(t.points_snapshot) || 0 }));
         const spentRewards = visibleRedemptions
           .filter((r) => inPeriod(r.date_label))
-          .map((r) => ({
-            id: `rew_${r.id}`,
-            date: r.date_label || '',
-            title: r.reward_title,
-            status: r.status,
-            pointsDelta: -(Number(r.cost) || 0),
-          }));
-
+          .map((r) => ({ id: `rew_${r.id}`, date: r.date_label || '', title: r.reward_title, status: r.status, pointsDelta: -(Number(r.cost) || 0) }));
         const deductedNotifications = notifications
           .filter((n) => n.type === 'points' && inPeriod(n.date_label))
           .map((n) => {
             const m = String(n.message || '').match(/retir[ée]\s+(\d+)\s+points/i);
             const pts = m ? Number(m[1]) : 0;
-            return {
-              id: `notif_${n.id}`,
-              date: n.date_label || '',
-              message: n.message,
-              pointsDelta: pts ? -pts : 0,
-            };
+            return { id: `notif_${n.id}`, date: n.date_label || '', message: n.message, pointsDelta: pts ? -pts : 0 };
           });
-
         const pendingPayments = visiblePayments
           .filter((p) => p.status === 'pending' && inPeriod(p.paid_at || p.created_at))
           .sort((a, b) => String(b.paid_at || '').localeCompare(String(a.paid_at || '')));
-
         const validatedPayments = visiblePayments
           .filter((p) => p.status === 'validated' && inPeriod(p.paid_at || p.created_at));
 
@@ -1331,17 +1383,10 @@
         const validatedPaymentsTotal = validatedPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
 
         return {
-          validatedTasks,
-          spentRewards,
-          deductedNotifications,
-          pendingPayments,
-          validatedPayments,
-          pointsGained,
-          pointsSpentRewards,
-          pointsDeductedManual,
+          validatedTasks, spentRewards, deductedNotifications, pendingPayments, validatedPayments,
+          pointsGained, pointsSpentRewards, pointsDeductedManual,
           pointsLostTotal: pointsSpentRewards + pointsDeductedManual,
-          pendingPaymentsTotal,
-          validatedPaymentsTotal,
+          pendingPaymentsTotal, validatedPaymentsTotal,
         };
       }, [visibleTasks, visibleRedemptions, notifications, visiblePayments, journalPeriod]);
 
@@ -1394,86 +1439,13 @@
       const priorityQueue = useMemo(() => {
         if (!isGoddess) return [];
         const items = [];
-
-        missedPendingDecisions.forEach((inst) => {
-          items.push({
-            id: `missed_${inst.id}`,
-            kind: 'missed',
-            priority: 1,
-            dogId: inst.dog_id,
-            dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien',
-            title: inst.title_snapshot,
-            subtitle: `Hors délai • ${inst.date_label} (limite ${inst.deadline_time})`,
-            raw: inst,
-          });
-        });
-
-        visibleTasks
-          .filter((t) => t.status === 'submitted')
-          .forEach((inst) => {
-            items.push({
-              id: `proof_${inst.id}`,
-              kind: 'proof',
-              priority: 2,
-              dogId: inst.dog_id,
-              dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien',
-              title: inst.title_snapshot,
-              subtitle: `Preuve photo • ${inst.date_label} • +${inst.points_snapshot} pts`,
-              raw: inst,
-            });
-          });
-
-        pendingPunishmentsToValidate.forEach((log) => {
-          items.push({
-            id: `pun_${log.id}`,
-            kind: 'punishment',
-            priority: 3,
-            dogId: log.dog_id,
-            dogName: myDogs.find((d) => d.id === log.dog_id)?.username || 'Chien',
-            title: log.result,
-            subtitle: log.status === 'dog_done' ? 'Punition déclarée faite' : 'Punition en cours',
-            raw: log,
-          });
-        });
-
-        pendingRedemptions.forEach((rd) => {
-          items.push({
-            id: `rew_${rd.id}`,
-            kind: 'reward',
-            priority: 4,
-            dogId: rd.dog_id,
-            dogName: myDogs.find((d) => d.id === rd.dog_id)?.username || 'Chien',
-            title: rd.reward_title,
-            subtitle: `Achat boutique • ${rd.cost} pts • ${rd.date_label}`,
-            raw: rd,
-          });
-        });
-
-        visiblePayments
-          .filter((p) => p.status === 'pending')
-          .forEach((p) => {
-            items.push({
-              id: `pay_${p.id}`,
-              kind: 'payment',
-              priority: 5,
-              dogId: p.dog_id || '__other__',
-              dogName: myDogs.find((d) => d.id === p.dog_id)?.username || p.payer_name || 'Autre',
-              title: `${p.amount} € via ${p.method}`,
-              subtitle: `Tribut en attente • ${p.note || 'Tribut'}`,
-              raw: p,
-            });
-          });
-
+        missedPendingDecisions.forEach((inst) => items.push({ id: `missed_${inst.id}`, kind: 'missed', priority: 1, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Hors délai • ${inst.date_label} (limite ${inst.deadline_time})`, raw: inst }));
+        visibleTasks.filter((t) => t.status === 'submitted').forEach((inst) => items.push({ id: `proof_${inst.id}`, kind: 'proof', priority: 2, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Preuve photo • ${inst.date_label} • +${inst.points_snapshot} pts`, raw: inst }));
+        pendingPunishmentsToValidate.forEach((log) => items.push({ id: `pun_${log.id}`, kind: 'punishment', priority: 3, dogId: log.dog_id, dogName: myDogs.find((d) => d.id === log.dog_id)?.username || 'Chien', title: log.result, subtitle: log.status === 'dog_done' ? 'Punition déclarée faite' : 'Punition en cours', raw: log }));
+        pendingRedemptions.forEach((rd) => items.push({ id: `rew_${rd.id}`, kind: 'reward', priority: 4, dogId: rd.dog_id, dogName: myDogs.find((d) => d.id === rd.dog_id)?.username || 'Chien', title: rd.reward_title, subtitle: `Achat boutique • ${rd.cost} pts • ${rd.date_label}`, raw: rd }));
+        visiblePayments.filter((p) => p.status === 'pending').forEach((p) => items.push({ id: `pay_${p.id}`, kind: 'payment', priority: 5, dogId: p.dog_id || '__other__', dogName: myDogs.find((d) => d.id === p.dog_id)?.username || p.payer_name || 'Autre', title: `${p.amount} € via ${p.method}`, subtitle: `Tribut en attente • ${p.note || 'Tribut'}`, raw: p }));
         return items.sort((a, b) => a.priority - b.priority);
-      }, [
-        isGoddess,
-        missedPendingDecisions,
-        visibleTasks,
-        pendingPunishmentsToValidate,
-        pendingRedemptions,
-        visiblePayments,
-        myDogs,
-      ]);
+      }, [isGoddess, missedPendingDecisions, visibleTasks, pendingPunishmentsToValidate, pendingRedemptions, visiblePayments, myDogs]);
 
       const filteredPriorityQueue = useMemo(() => {
         return priorityQueue.filter((item) => {
@@ -1491,25 +1463,13 @@
           dt.setDate(dt.getDate() - days);
           return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
         })();
-
-        const tasksScope = taskInstances.filter((t) => {
-          if (sanctionDogFilter !== 'all' && t.dog_id !== sanctionDogFilter) return false;
-          if (cutoffIso && String(t.date_label || '') < cutoffIso) return false;
-          return true;
-        });
-
-        const logsScope = punishmentLogs.filter((l) => {
-          if (sanctionDogFilter !== 'all' && l.dog_id !== sanctionDogFilter) return false;
-          if (cutoffIso && String(l.date_label || '') < cutoffIso) return false;
-          return true;
-        });
-
+        const tasksScope = taskInstances.filter((t) => (sanctionDogFilter === 'all' || t.dog_id === sanctionDogFilter) && (!cutoffIso || String(t.date_label || '') >= cutoffIso));
+        const logsScope = punishmentLogs.filter((l) => (sanctionDogFilter === 'all' || l.dog_id === sanctionDogFilter) && (!cutoffIso || String(l.date_label || '') >= cutoffIso));
         const validatedTasks = tasksScope.filter((t) => t.status === 'validated').length;
         const failedTasks = tasksScope.filter((t) => t.status === 'rejected' || t.status === 'missed').length;
         const executedPunishments = logsScope.filter((l) => l.status === 'validated').length;
         const totalDecisions = validatedTasks + failedTasks;
         const successRate = totalDecisions > 0 ? Math.round((validatedTasks / totalDecisions) * 100) : 0;
-
         return { validatedTasks, failedTasks, executedPunishments, totalPunishments: logsScope.length, successRate, logsScope };
       }, [taskInstances, punishmentLogs, sanctionDogFilter, sanctionPeriod]);
 
@@ -1524,28 +1484,19 @@
         const safePayments = Array.isArray(payments) ? payments : [];
         const validated = safePayments.filter((p) => p && p.status === 'validated');
         const total = validated.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-
-        const byDog = myDogs.map((d) => ({
-          ...d,
-          total: validated.filter((p) => p.dog_id === d.id).reduce((a, p) => a + (Number(p.amount) || 0), 0),
-        }));
-
+        const byDog = myDogs.map((d) => ({ ...d, total: validated.filter((p) => p.dog_id === d.id).reduce((a, p) => a + (Number(p.amount) || 0), 0) }));
         const externalMap = new Map();
-        validated
-          .filter((p) => !p.dog_id)
-          .forEach((p) => {
-            const label = (p.payer_name || '').trim() || 'Autre';
-            const key = normalizeExternalKey(label);
-            const current = externalMap.get(key) || { id: `ext_${key}`, username: label, points: 0, total: 0, isExternal: true };
-            current.total += Number(p.amount) || 0;
-            externalMap.set(key, current);
-          });
-
+        validated.filter((p) => !p.dog_id).forEach((p) => {
+          const label = (p.payer_name || '').trim() || 'Autre';
+          const key = normalizeExternalKey(label);
+          const current = externalMap.get(key) || { id: `ext_${key}`, username: label, points: 0, total: 0, isExternal: true };
+          current.total += Number(p.amount) || 0;
+          externalMap.set(key, current);
+        });
         const merged = [...byDog, ...externalMap.values()].sort((a, b) => b.total - a.total);
         const monthMap = {};
         validated.forEach((p) => {
-          const rawDate = String(p.paid_at || p.created_at || '');
-          const k = rawDate.slice(0, 7);
+          const k = String(p.paid_at || p.created_at || '').slice(0, 7);
           if (!k) return;
           monthMap[k] = (monthMap[k] || 0) + (Number(p.amount) || 0);
         });
@@ -1575,14 +1526,7 @@
         if (filteredValidatedPayments.length === 0) return showToast('Aucun tribut validé sur ces filtres.');
         const dogNameById = Object.fromEntries(myDogs.map((d) => [d.id, d.username]));
         const header = ['Date', 'Payeur', 'Montant (€)', 'Plateforme', 'Motif', 'Ajouté par'];
-        const rows = filteredValidatedPayments.map((p) => [
-          p.paid_at || '',
-          dogNameById[p.dog_id] || p.payer_name || 'Autre',
-          Number(p.amount || 0).toFixed(2).replace('.', ','),
-          p.method || '',
-          p.note || '',
-          p.added_by || '',
-        ]);
+        const rows = filteredValidatedPayments.map((p) => [p.paid_at || '', dogNameById[p.dog_id] || p.payer_name || 'Autre', Number(p.amount || 0).toFixed(2).replace('.', ','), p.method || '', p.note || '', p.added_by || '']);
         const csvContent = '\uFEFF' + [header, ...rows].map((r) => r.map(csvEscape).join(';')).join('\r\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
@@ -1637,7 +1581,7 @@
             return;
           }
           setRegEmail(''); setRegUsername(''); setRegPassword('');
-          await loadAllData(true, res.session, null, true);
+          await loadAllData(false, res.session, null, true);
           showToast('Compte créé !');
         } catch (err) {
           setAuthError('Erreur réseau : ' + (err?.message || 'Vérifiez vos 2 clés Supabase.'));
@@ -1648,15 +1592,9 @@
       const handleLogin = async (e) => {
         e.preventDefault(); setAuthError(''); setAuthSuccess(''); setAuthBusyState(true);
         try {
-          const { data: res, error } = await sb.auth.signInWithPassword({
-            email: loginEmail.trim().toLowerCase(),
-            password: loginPassword
-          });
+          const { data: res, error } = await sb.auth.signInWithPassword({ email: loginEmail.trim().toLowerCase(), password: loginPassword });
           if (error) {
-            const msg = /email not confirmed/i.test(error.message)
-              ? 'Adresse e-mail non confirmée. Validez le lien reçu ou désactivez la confirmation dans Supabase.'
-              : 'Erreur : ' + error.message;
-            setAuthError(msg);
+            setAuthError(/email not confirmed/i.test(error.message) ? 'Adresse e-mail non confirmée.' : 'Erreur : ' + error.message);
             return;
           }
           setLoginEmail(''); setLoginPassword('');
@@ -1665,7 +1603,7 @@
             setCurrentUser((prev) => prev || { id: session.user.id, email: session.user.email });
             setLoading(false);
           }
-          await loadAllData(true, session, null, true);
+          await loadAllData(false, session, null, true);
         } catch (err) {
           setAuthError('Erreur réseau : ' + (err?.message || 'Vérifiez vos 2 clés Supabase.'));
         } finally {
@@ -1680,7 +1618,7 @@
         e.preventDefault();
         const { data: res, error } = await sb.rpc('link_dog_to_goddess', { code_input: inviteInput });
         if (error || !res?.ok) return showToast(res?.error || error?.message || 'Code invalide');
-        setInviteInput(''); showToast(`Lié à ${res.goddess_name} !`); loadAllData(true);
+        setInviteInput(''); showToast(`Lié à ${res.goddess_name} !`); loadAllData(false);
       };
       const handleConfirmUnlinkDog = async () => {
         if (!dogToRemove || !isGoddess || removingDog) return;
@@ -1720,16 +1658,11 @@
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const req = sb.rpc(fnName, payload);
-          if (typeof req.abortSignal === 'function') {
-            req.abortSignal(controller.signal);
-          }
-          const res = await Promise.race([
+          if (typeof req.abortSignal === 'function') req.abortSignal(controller.signal);
+          return await Promise.race([
             req,
-            new Promise((_, reject) =>
-              setTimeout(() => reject(new Error('timeout')), timeoutMs)
-            ),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs)),
           ]);
-          return res;
         } catch (err) {
           return { data: null, error: err };
         } finally {
@@ -1749,7 +1682,6 @@
           enqueueOfflineAction({ type: 'deduct_points', payload, meta: { dogId, message: fallbackMessage } });
           return;
         }
-
         const { data, error } = await callRpcFast('deduct_dog_points', payload, 3500);
         if (error) {
           if (isNetworkOrOfflineError(error)) {
@@ -1768,14 +1700,10 @@
         e.preventDefault();
         if (newTask.frequency === 'weekly' && newTask.daysOfWeek.length === 0) return showToast('Choisissez au moins un jour.');
         if (myDogs.length === 0) return showToast('Aucun chien associé.');
-        if (!allDogsSelected && newTask.assignedDogIds.length === 0) {
-          return showToast('Sélectionnez au moins un chien ou cliquez sur « Tous ».');
-        }
+        if (!allDogsSelected && newTask.assignedDogIds.length === 0) return showToast('Sélectionnez au moins un chien ou cliquez sur « Tous ».');
 
         const today = todayIso();
-        const targets = allDogsSelected
-          ? myDogs
-          : myDogs.filter((d) => newTask.assignedDogIds.includes(d.id));
+        const targets = allDogsSelected ? myDogs : myDogs.filter((d) => newTask.assignedDogIds.includes(d.id));
         const selectedIds = targets.map((d) => d.id);
         const assignedId = allDogsSelected ? null : (targets.length === 1 ? targets[0].id : null);
 
@@ -1788,16 +1716,10 @@
           start_date: today, is_active: true
         };
 
-        let { data: createdTpl, error } = await sb
-          .from('task_templates')
-          .insert({ ...basePayload, assigned_dog_ids: allDogsSelected ? null : selectedIds })
-          .select()
-          .single();
-
+        let { data: createdTpl, error } = await sb.from('task_templates').insert({ ...basePayload, assigned_dog_ids: allDogsSelected ? null : selectedIds }).select().single();
         if (error && /assigned_dog_ids/i.test(error.message)) {
           const fallback = await sb.from('task_templates').insert(basePayload).select().single();
-          createdTpl = fallback.data;
-          error = fallback.error;
+          createdTpl = fallback.data; error = fallback.error;
         }
         if (error) return showToast('Erreur création tâche : ' + error.message);
 
@@ -1815,10 +1737,7 @@
             })));
           }
         }
-        setNewTask({
-          title: '', description: '', deadlineTime: '18:00', pointsReward: 25,
-          assignedDogIds: [], frequency: 'daily', daysOfWeek: [1, 3, 5], intervalDays: 3, dayOfMonth: 18
-        });
+        setNewTask({ title: '', description: '', deadlineTime: '18:00', pointsReward: 25, assignedDogIds: [], frequency: 'daily', daysOfWeek: [1, 3, 5], intervalDays: 3, dayOfMonth: 18 });
         showToast('Tâche créée !');
         loadAllData(false);
       };
@@ -1867,39 +1786,27 @@
         if (ok) { setNewPresetLabel(''); loadAllData(false); }
       };
 
-      const handleUploadProof = async (inst, file, inputEl) => {
-        if (!file) return;
+      const handleSendDraftProof = async (inst) => {
+        const draft = draftProofs[inst.id];
+        if (!draft?.blob) return;
         if (isTaskExpiredNextDay(inst) || isTaskPastDeadline(inst)) {
-          if (inputEl) inputEl.value = '';
+          clearProofDraft(inst.id);
           return setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Heure limite dépassée : remplissage impossible.' }));
         }
         setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
         setTaskBusyMap((p) => ({ ...p, [inst.id]: 'uploading' }));
         try {
-          const blob = await compressImageToBlob(file, 800);
           const path = `${currentUser.id}/${inst.id}_${Date.now()}.jpg`;
-          const { error: upErr } = await sb.storage.from('proofs').upload(path, blob, { contentType: 'image/jpeg' });
-          if (inputEl) inputEl.value = '';
+          const { error: upErr } = await sb.storage.from('proofs').upload(path, draft.blob, { contentType: 'image/jpeg' });
           if (upErr) { setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur upload : ' + upErr.message })); return; }
           const { error: updErr } = await sb.from('task_instances').update({ status: 'submitted', proof_path: path, is_overdue: false }).eq('id', inst.id);
           if (updErr) { setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + updErr.message })); return; }
 
-          const { data: signed } = await sb.storage.from('proofs').createSignedUrl(path, 3600);
-          const signedUrl = signed?.signedUrl || null;
-          if (signedUrl) {
-            signedUrlCacheRef.current.set(path, { url: signedUrl, expiresAt: Date.now() + 50 * 60 * 1000 });
-          }
-
-          setTaskInstances((prev) =>
-            prev.map((t) => (t.id === inst.id ? { ...t, status: 'submitted', proof_path: path, is_overdue: false, signedUrl } : t))
-          );
+          const signedUrl = await getSignedProofUrl(path);
+          clearProofDraft(inst.id);
+          setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, status: 'submitted', proof_path: path, is_overdue: false, signedUrl } : t)));
           showToast('Preuve envoyée.');
-
-          notify(
-            goddessId,
-            `${currentUser.username} a envoyé une preuve photo pour "${inst.title_snapshot}" à valider.`,
-            'task'
-          ).catch((e) => console.warn('NOTIFY_UPLOAD_ERR:', e));
+          notify(goddessId, `${currentUser.username} a envoyé une preuve photo pour "${inst.title_snapshot}" à valider.`, 'task').catch((e) => console.warn('NOTIFY_UPLOAD_ERR:', e));
         } finally {
           setTaskBusyMap((p) => { const n = { ...p }; delete n[inst.id]; return n; });
         }
@@ -1916,7 +1823,6 @@
             enqueueOfflineAction({ type: 'validate_task', payload, meta });
             return;
           }
-
           const { data, error } = await callRpcFast('validate_task_proof', payload, 3500);
           if (error) {
             if (isNetworkOrOfflineError(error)) {
@@ -1926,7 +1832,6 @@
             setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message }));
             return;
           }
-
           setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, status: 'validated' } : t)));
           if (data?.already_done) {
             showToast('Preuve déjà validée.');
@@ -1950,7 +1855,6 @@
           enqueueOfflineAction({ type: 'redeem_reward', payload, meta });
           return;
         }
-
         const { error } = await callRpcFast('redeem_reward', payload, 3500);
         if (error) {
           if (isNetworkOrOfflineError(error)) {
@@ -2096,55 +2000,30 @@
           <div className="flex items-start justify-between gap-2 flex-wrap">
             <div>
               <div className="text-[10px] uppercase tracking-[0.22em] text-[#d4af37] font-bold">Clarté & Rituel</div>
-              <h2 className="font-editorial text-2xl font-bold gold-text flex items-center gap-2">
-                <Icons.FileText className="w-5 h-5 text-[#e7c86b]" />
-                Journal & Reçu de tribut
-              </h2>
+              <h2 className="font-editorial text-2xl font-bold gold-text flex items-center gap-2"><Icons.FileText className="w-5 h-5 text-[#e7c86b]" />Journal & Reçu de tribut</h2>
             </div>
             <select value={journalPeriod} onChange={(e) => setJournalPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b] font-semibold">
-              <option value="7d">7 jours</option>
-              <option value="30d">30 jours</option>
-              <option value="all">Tout</option>
+              <option value="7d">7 jours</option><option value="30d">30 jours</option><option value="all">Tout</option>
             </select>
           </div>
-
           <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]">
-              <div className="text-[10px] text-[#9e947f] uppercase">Validées</div>
-              <div className="text-lg font-extrabold text-emerald-400 tabular-nums mt-0.5">{dogJournal.validatedTasks.length}</div>
-            </div>
-            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]">
-              <div className="text-[10px] text-[#9e947f] uppercase">Points +/-</div>
-              <div className="text-sm sm:text-base font-extrabold text-[#e7c86b] tabular-nums mt-1">
-                +{dogJournal.pointsGained} / -{dogJournal.pointsLostTotal}
-              </div>
-            </div>
-            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]">
-              <div className="text-[10px] text-[#9e947f] uppercase">Attente €</div>
-              <div className="text-lg font-extrabold text-amber-300 tabular-nums mt-0.5">{dogJournal.pendingPaymentsTotal} €</div>
-            </div>
+            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Validées</div><div className="text-lg font-extrabold text-emerald-400 tabular-nums mt-0.5">{dogJournal.validatedTasks.length}</div></div>
+            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Points +/-</div><div className="text-sm sm:text-base font-extrabold text-[#e7c86b] tabular-nums mt-1">+{dogJournal.pointsGained} / -{dogJournal.pointsLostTotal}</div></div>
+            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Attente €</div><div className="text-lg font-extrabold text-amber-300 tabular-nums mt-0.5">{dogJournal.pendingPaymentsTotal} €</div></div>
           </div>
-
           {dogJournal.pendingPayments.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-bold text-amber-300 flex items-center justify-between">
-                <span>Paiements en attente de confirmation</span>
-                <span className="tabular-nums">{dogJournal.pendingPayments.length}</span>
-              </div>
+              <div className="text-xs font-bold text-amber-300 flex items-center justify-between"><span>Paiements en attente de confirmation</span><span className="tabular-nums">{dogJournal.pendingPayments.length}</span></div>
               <div className="space-y-1.5">
                 {dogJournal.pendingPayments.map((p) => (
                   <div key={p.id} className="px-3 py-2.5 rounded-xl bg-[#191409] border border-amber-500/35 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-bold text-[#f7f3e8] tabular-nums">{p.amount} € • {p.method}</div>
-                      <div className="text-[11px] text-[#b8afa0] truncate">{p.note || 'Tribut'} • {p.paid_at}</div>
-                    </div>
+                    <div className="min-w-0"><div className="font-bold text-[#f7f3e8] tabular-nums">{p.amount} € • {p.method}</div><div className="text-[11px] text-[#b8afa0] truncate">{p.note || 'Tribut'} • {p.paid_at}</div></div>
                     <span className="px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-200 text-[10px] font-bold shrink-0">En attente</span>
                   </div>
                 ))}
               </div>
             </div>
           )}
-
           <div className="space-y-2">
             <div className="text-xs font-bold text-[#e7c86b]">Tâches validées récentes</div>
             {dogJournal.validatedTasks.length === 0 ? (
@@ -2153,24 +2032,16 @@
               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
                 {dogJournal.validatedTasks.slice(0, 8).map((t) => (
                   <div key={t.id} className="px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#f7f3e8] truncate">{t.title}</div>
-                      <div className="text-[10px] text-[#9e947f] tabular-nums">{t.date}{t.frequency ? ` • ${t.frequency}` : ''}</div>
-                    </div>
+                    <div className="min-w-0"><div className="font-semibold text-[#f7f3e8] truncate">{t.title}</div><div className="text-[10px] text-[#9e947f] tabular-nums">{t.date}{t.frequency ? ` • ${t.frequency}` : ''}</div></div>
                     <span className="text-emerald-400 font-extrabold tabular-nums shrink-0">+{t.pointsDelta} pts</span>
                   </div>
                 ))}
               </div>
             )}
           </div>
-
           <div className="flex flex-wrap gap-2 pt-1 border-t border-[#2c2518]">
-            <button type="button" onClick={handleCopyDogReceipt} className="flex-1 py-2 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b] inline-flex items-center justify-center gap-1.5">
-              <Icons.Copy className="w-3.5 h-3.5" /> Copier le reçu
-            </button>
-            <button type="button" onClick={handleExportDogReceiptCsv} className="flex-1 py-2 px-3 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
-              <Icons.Download className="w-3.5 h-3.5" /> Export CSV
-            </button>
+            <button type="button" onClick={handleCopyDogReceipt} className="flex-1 py-2 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b] inline-flex items-center justify-center gap-1.5"><Icons.Copy className="w-3.5 h-3.5" /> Copier le reçu</button>
+            <button type="button" onClick={handleExportDogReceiptCsv} className="flex-1 py-2 px-3 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center justify-center gap-1.5"><Icons.Download className="w-3.5 h-3.5" /> Export CSV</button>
           </div>
         </section>
       );
@@ -2182,15 +2053,9 @@
           {journalModalOpen && !isGoddess && (
             <div onClick={() => setJournalModalOpen(false)} className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
               <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-3xl bg-[#111114] border border-[#d4af37]/50 p-5 space-y-3 shadow-2xl">
-                <div className="flex items-center justify-between">
-                  <div className="font-editorial text-xl font-bold gold-text">Reçu de tribut & journal</div>
-                  <button type="button" onClick={() => setJournalModalOpen(false)} className="p-1 rounded-lg text-[#9e947f] hover:text-[#f7f3e8]"><Icons.X className="w-4 h-4" /></button>
-                </div>
+                <div className="flex items-center justify-between"><div className="font-editorial text-xl font-bold gold-text">Reçu de tribut & journal</div><button type="button" onClick={() => setJournalModalOpen(false)} className="p-1 rounded-lg text-[#9e947f] hover:text-[#f7f3e8]"><Icons.X className="w-4 h-4" /></button></div>
                 <pre className="text-[11px] whitespace-pre-wrap bg-[#070708] border border-[#2c2518] rounded-2xl p-3.5 text-[#e8e1d1] max-h-[60dvh] overflow-y-auto">{buildDogReceiptText()}</pre>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={handleCopyDogReceipt} className="py-2.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b]">Copier</button>
-                  <button type="button" onClick={handleExportDogReceiptCsv} className="py-2.5 rounded-xl gold-btn text-xs font-extrabold">Export CSV</button>
-                </div>
+                <div className="grid grid-cols-2 gap-2"><button type="button" onClick={handleCopyDogReceipt} className="py-2.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b]">Copier</button><button type="button" onClick={handleExportDogReceiptCsv} className="py-2.5 rounded-xl gold-btn text-xs font-extrabold">Export CSV</button></div>
               </div>
             </div>
           )}
@@ -2208,9 +2073,7 @@
             <div onClick={closeRemoveDogModal} role="dialog" aria-modal="true" aria-labelledby="remove-dog-modal-title" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
               <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-[#111114] border border-rose-800/70 p-5 space-y-4 shadow-2xl">
                 <div id="remove-dog-modal-title" className="font-editorial text-2xl font-bold text-rose-200">Dissocier ce chien ?</div>
-                <p className="text-xs text-[#c7bea9] leading-relaxed">
-                  Confirmez-vous le retrait de <strong className="text-[#f7f3e8]">{dogToRemove.username}</strong> de votre salon ? Son association et son solde de points seront réinitialisés.
-                </p>
+                <p className="text-xs text-[#c7bea9] leading-relaxed">Confirmez-vous le retrait de <strong className="text-[#f7f3e8]">{dogToRemove.username}</strong> de votre salon ? Son association et son solde de points seront réinitialisés.</p>
                 {unlinkError && <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">{unlinkError}</div>}
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
                   <button type="button" disabled={removingDog} onClick={closeRemoveDogModal} className="py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-bold text-[#c7bea9] disabled:opacity-50">Annuler</button>
@@ -2236,11 +2099,7 @@
                     {punishmentPresets.length > 0 && (
                       <div className="space-y-1.5">
                         <div className="text-[11px] text-[#9e947f] font-semibold">Raccourcis (injection en 1 clic)</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {punishmentPresets.map((pr) => (
-                            <button key={pr.id} type="button" onClick={() => executePenaltyChoice('preset', pr.label)} className="px-3 py-1.5 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#f3e1a6] text-xs font-bold hover:bg-[#2b220f] transition">{pr.label}</button>
-                          ))}
-                        </div>
+                        <div className="flex flex-wrap gap-1.5">{punishmentPresets.map((pr) => <button key={pr.id} type="button" onClick={() => executePenaltyChoice('preset', pr.label)} className="px-3 py-1.5 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#f3e1a6] text-xs font-bold hover:bg-[#2b220f] transition">{pr.label}</button>)}</div>
                       </div>
                     )}
                     <input type="text" autoFocus placeholder="Ou saisie libre (ex: Tribut 20€)..." value={penaltyModal.presetText} onChange={(e) => setPenaltyModal((p) => ({ ...p, presetText: e.target.value }))} className="w-full bg-[#070708] border border-[#3d321c] rounded-xl px-3.5 py-2.5 text-sm" />
@@ -2256,11 +2115,7 @@
             <div onClick={() => setNotifOpen(false)} className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[1px]">
               <div onClick={(e) => e.stopPropagation()} className="max-w-md w-[calc(100%-2rem)] mx-auto mt-16 rounded-2xl bg-[#111114] border border-[#3d321c] shadow-2xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-[#2c2518] flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#f7f3e8]">
-                    <Icons.Bell className="w-3.5 h-3.5 text-[#e5c158]" />
-                    <span>Notifications</span>
-                    {unreadNotificationsCount > 0 && <span className="px-1.5 py-0.5 rounded-full gold-btn text-[10px] tabular-nums">{unreadNotificationsCount}</span>}
-                  </div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#f7f3e8]"><Icons.Bell className="w-3.5 h-3.5 text-[#e5c158]" /><span>Notifications</span>{unreadNotificationsCount > 0 && <span className="px-1.5 py-0.5 rounded-full gold-btn text-[10px] tabular-nums">{unreadNotificationsCount}</span>}</div>
                   <div className="flex items-center gap-2">
                     {unreadNotificationsCount > 0 && <button type="button" onClick={handleMarkAllRead} className="text-[11px] text-[#e5c158] hover:underline font-semibold">Tout lire</button>}
                     <button type="button" onClick={() => setNotifOpen(false)} className="p-1 rounded-lg text-[#9e947f] hover:text-[#f7f3e8]"><Icons.X className="w-4 h-4" /></button>
@@ -2268,14 +2123,8 @@
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-[#1e1b14]">
                   {notifications.filter((n) => !n._orphaned).length === 0 ? <div className="p-5 text-center text-xs text-[#9e947f]">Aucune notification.</div> : notifications.filter((n) => !n._orphaned).slice(0, 12).map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => handleNotificationClick(n)}
-                      className={`w-full text-left px-4 py-2.5 text-xs flex items-start justify-between gap-3 transition hover:bg-[#221b0e] ${n.is_read ? 'text-[#9e947f] bg-[#111114]' : 'text-[#f7f3e8] bg-[#1c160a]'}`}
-                    >
-                      <span className="leading-relaxed">{n.message}</span>
-                      <span className="text-[10px] text-[#7a7160] shrink-0 tabular-nums mt-0.5">{n.date_label}</span>
+                    <button key={n.id} type="button" onClick={() => handleNotificationClick(n)} className={`w-full text-left px-4 py-2.5 text-xs flex items-start justify-between gap-3 transition hover:bg-[#221b0e] ${n.is_read ? 'text-[#9e947f] bg-[#111114]' : 'text-[#f7f3e8] bg-[#1c160a]'}`}>
+                      <span className="leading-relaxed">{n.message}</span><span className="text-[10px] text-[#7a7160] shrink-0 tabular-nums mt-0.5">{n.date_label}</span>
                     </button>
                   ))}
                 </div>
@@ -2286,15 +2135,9 @@
           {notifSettingsOpen && (
             <div onClick={() => setNotifSettingsOpen(false)} className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
               <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-[#111114] border border-[#d4af37]/50 p-5 space-y-4 shadow-2xl">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-editorial text-xl font-bold gold-text">Préférences notifications</h2>
-                  <button type="button" onClick={() => setNotifSettingsOpen(false)} className="p-1 rounded-lg text-[#9e947f] hover:text-[#f7f3e8]"><Icons.X className="w-4 h-4" /></button>
-                </div>
+                <div className="flex items-center justify-between"><h2 className="font-editorial text-xl font-bold gold-text">Préférences notifications</h2><button type="button" onClick={() => setNotifSettingsOpen(false)} className="p-1 rounded-lg text-[#9e947f] hover:text-[#f7f3e8]"><Icons.X className="w-4 h-4" /></button></div>
                 <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="text-[#9e947f] text-[11px]">Statut Push</div>
-                    <div className={`font-bold ${pushEnabled ? 'text-emerald-300' : 'text-[#e7c86b]'}`}>{pushEnabled ? 'Notifications push actives' : 'Notifications push désactivées'}</div>
-                  </div>
+                  <div><div className="text-[#9e947f] text-[11px]">Statut Push</div><div className={`font-bold ${pushEnabled ? 'text-emerald-300' : 'text-[#e7c86b]'}`}>{pushEnabled ? 'Notifications push actives' : 'Notifications push désactivées'}</div></div>
                   <button type="button" onClick={handleEnablePush} disabled={pushBusy} className="px-3 py-1.5 rounded-lg gold-btn text-[11px] font-extrabold shrink-0 disabled:opacity-50">{pushBusy ? '...' : pushEnabled ? 'Resync' : 'Activer'}</button>
                 </div>
                 <div className="space-y-2 text-xs">
@@ -2324,44 +2167,23 @@
                 </div>
                 <div className="min-w-0">
                   {isGoddess && currentUser.invite_code ? (
-                    <button type="button" onClick={copyInviteCode} className="font-editorial font-bold text-xl leading-tight truncate gold-text block text-left hover:opacity-85 transition" title="Copier le code d'invitation">
-                      {currentUser.username}
-                    </button>
+                    <button type="button" onClick={copyInviteCode} className="font-editorial font-bold text-xl leading-tight truncate gold-text block text-left hover:opacity-85 transition" title="Copier le code d'invitation">{currentUser.username}</button>
                   ) : (
                     <div className="font-editorial font-bold text-xl leading-tight truncate gold-text">{currentUser.username}</div>
                   )}
-                  <div className="text-[11px] text-[#9e947f] truncate">
-                    {isGoddess ? `${myDogs.length} chien(s) • ${accounting.total} €` : `${linkedGoddess?.username || 'Déesse'} • ${currentUser.points || 0} pts`}
-                  </div>
+                  <div className="text-[11px] text-[#9e947f] truncate">{isGoddess ? `${myDogs.length} chien(s) • ${accounting.total} €` : `${linkedGoddess?.username || 'Déesse'} • ${currentUser.points || 0} pts`}</div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {offlineQueue.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={flushOfflineQueue}
-                    disabled={isFlushingQueue}
-                    className="px-2.5 h-9 rounded-xl border border-amber-500/50 bg-amber-950/60 text-amber-200 text-[11px] font-bold tabular-nums shrink-0 disabled:opacity-50"
-                    title="Renvoyer les actions en attente"
-                  >
+                  <button type="button" onClick={flushOfflineQueue} disabled={isFlushingQueue} className="px-2.5 h-9 rounded-xl border border-amber-500/50 bg-amber-950/60 text-amber-200 text-[11px] font-bold tabular-nums shrink-0 disabled:opacity-50" title="Renvoyer les actions en attente">
                     {isFlushingQueue ? 'Envoi…' : `À renvoyer (${offlineQueue.length})`}
                   </button>
                 )}
-                <button type="button" onClick={handleManualRefresh} disabled={refreshing} className="w-9 h-9 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b] flex items-center justify-center transition" title="Actualiser">
-                  <Icons.Refresh className={`w-4 h-4 ${refreshing ? 'animate-spin text-[#e7c86b]' : ''}`} />
-                </button>
-                {!pushEnabled && (
-                  <button type="button" onClick={handleEnablePush} disabled={pushBusy} className="px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold transition gold-btn">
-                    {pushBusy ? '...' : 'Activer push'}
-                  </button>
-                )}
-                <button type="button" onClick={() => setNotifOpen((v) => !v)} className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition ${notifOpen ? 'bg-[#1f1b10] border-[#d4af37] text-[#e7c86b]' : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b]'}`} aria-label="Notifications">
-                  <Icons.Bell className="w-4 h-4" />
-                  {unreadNotificationsCount > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}</span>}
-                </button>
-                <button type="button" onClick={() => setNotifSettingsOpen(true)} className={`w-9 h-9 rounded-xl border flex items-center justify-center transition ${notifSettingsOpen ? 'bg-[#1f1b10] border-[#d4af37] text-[#e7c86b]' : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b]'}`} aria-label="Paramètres des notifications">
-                  <Icons.Settings className="w-4 h-4" />
-                </button>
+                <button type="button" onClick={handleManualRefresh} disabled={refreshing} className="w-9 h-9 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b] flex items-center justify-center transition" title="Actualiser"><Icons.Refresh className={`w-4 h-4 ${refreshing ? 'animate-spin text-[#e7c86b]' : ''}`} /></button>
+                {!pushEnabled && <button type="button" onClick={handleEnablePush} disabled={pushBusy} className="px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold transition gold-btn">{pushBusy ? '...' : 'Activer push'}</button>}
+                <button type="button" onClick={() => setNotifOpen((v) => !v)} className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition ${notifOpen ? 'bg-[#1f1b10] border-[#d4af37] text-[#e7c86b]' : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b]'}`} aria-label="Notifications"><Icons.Bell className="w-4 h-4" />{unreadNotificationsCount > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}</span>}</button>
+                <button type="button" onClick={() => setNotifSettingsOpen(true)} className={`w-9 h-9 rounded-xl border flex items-center justify-center transition ${notifSettingsOpen ? 'bg-[#1f1b10] border-[#d4af37] text-[#e7c86b]' : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:text-[#e7c86b]'}`} aria-label="Paramètres des notifications"><Icons.Settings className="w-4 h-4" /></button>
                 <button onClick={handleLogout} className="w-9 h-9 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] flex items-center justify-center hover:text-rose-300 transition" title="Déconnexion"><Icons.LogOut className="w-4 h-4" /></button>
               </div>
             </div>
@@ -2371,19 +2193,13 @@
             <MainErrorBoundary resetKey={`${activeTab}-${goddessSubTab}`} onRetry={() => loadAllData(false)}>
               {!isGoddess && pendingPunishmentsToValidate.length > 0 && activeTab !== 'home' && (
                 <div className="p-4 rounded-2xl bg-[#191309] border border-[#d4af37]/60 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-[#2a1f0b] flex items-center justify-center shrink-0"><Icons.Shield className="w-5 h-5 text-[#e7c86b]" /></div>
-                    <div className="min-w-0"><div className="font-bold text-sm text-[#f7f3e8] tabular-nums">{pendingPunishmentsToValidate.length} punition(s) sur votre profil</div><div className="text-xs text-[#c7bea9] truncate">{pendingPunishmentsToValidate[0].result}</div></div>
-                  </div>
+                  <div className="flex items-center gap-3 min-w-0"><div className="w-10 h-10 rounded-xl bg-[#2a1f0b] flex items-center justify-center shrink-0"><Icons.Shield className="w-5 h-5 text-[#e7c86b]" /></div><div className="min-w-0"><div className="font-bold text-sm text-[#f7f3e8] tabular-nums">{pendingPunishmentsToValidate.length} punition(s) sur votre profil</div><div className="text-xs text-[#c7bea9] truncate">{pendingPunishmentsToValidate[0].result}</div></div></div>
                   <button onClick={() => setActiveTab('wheel')} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0">Voir</button>
                 </div>
               )}
               {isGoddess && pendingSpins.length > 0 && activeTab !== 'wheel' && (
                 <div className="p-4 rounded-2xl bg-[#191309] border border-[#d4af37]/60 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-[#2a1f0b] flex items-center justify-center shrink-0"><Icons.Disc className="w-5 h-5 text-[#e7c86b]" /></div>
-                    <div className="min-w-0"><div className="font-bold text-sm text-[#f7f3e8]">Tirage de punition requis</div><div className="text-xs text-[#c7bea9] truncate">{pendingSpins[0].reason}</div></div>
-                  </div>
+                  <div className="flex items-center gap-3 min-w-0"><div className="w-10 h-10 rounded-xl bg-[#2a1f0b] flex items-center justify-center shrink-0"><Icons.Disc className="w-5 h-5 text-[#e7c86b]" /></div><div className="min-w-0"><div className="font-bold text-sm text-[#f7f3e8]">Tirage de punition requis</div><div className="text-xs text-[#c7bea9] truncate">{pendingSpins[0].reason}</div></div></div>
                   <button onClick={() => { setWheelTargetDogId(pendingSpins[0].dog_id); setActiveTab('wheel'); }} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0">Tourner</button>
                 </div>
               )}
@@ -2452,7 +2268,6 @@
                       <button type="button" onClick={() => setActiveTab('accounting')} className="px-3.5 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-semibold text-[#e7c86b]">Comptabilité</button>
                     </div>
                   </div>
-
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Encaissé</div><div className="text-2xl font-extrabold text-[#e7c86b] mt-1 tabular-nums">{accounting.total} €</div></div>
                     <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Chiens</div><div className="text-2xl font-extrabold text-[#f7f3e8] mt-1 tabular-nums">{myDogs.length}</div></div>
@@ -2461,19 +2276,9 @@
                   </div>
 
                   <section className="space-y-3">
-                    <SectionHeader
-                      icon={Icons.Alert}
-                      iconClass="text-[#e7c86b]"
-                      title="À traiter maintenant"
-                      count={filteredPriorityQueue.length}
-                    />
-
+                    <SectionHeader icon={Icons.Alert} iconClass="text-[#e7c86b]" title="À traiter maintenant" count={filteredPriorityQueue.length} />
                     <div className="grid grid-cols-2 gap-2">
-                      <select
-                        value={priorityTypeFilter}
-                        onChange={(e) => setPriorityTypeFilter(e.target.value)}
-                        className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs text-[#e7c86b] font-semibold"
-                      >
+                      <select value={priorityTypeFilter} onChange={(e) => setPriorityTypeFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs text-[#e7c86b] font-semibold">
                         <option value="all">Tous types ({priorityQueue.length})</option>
                         <option value="missed">Hors délai ({missedPendingDecisions.length})</option>
                         <option value="proof">Preuves photo ({pendingReviewsCount})</option>
@@ -2481,23 +2286,13 @@
                         <option value="reward">Achats ({pendingRedemptions.length})</option>
                         <option value="payment">Paiements ({pendingPaymentsCount})</option>
                       </select>
-
-                      <select
-                        value={priorityDogFilter}
-                        onChange={(e) => setPriorityDogFilter(e.target.value)}
-                        className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
-                      >
+                      <select value={priorityDogFilter} onChange={(e) => setPriorityDogFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
                         <option value="all">Tous les chiens</option>
-                        {myDogs.map((d) => (
-                          <option key={d.id} value={d.id}>{d.username}</option>
-                        ))}
+                        {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
                       </select>
                     </div>
-
                     {filteredPriorityQueue.length === 0 ? (
-                      <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center">
-                        Rien à traiter sur ce filtre.
-                      </div>
+                      <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center">Rien à traiter sur ce filtre.</div>
                     ) : (
                       <div className="space-y-2.5">
                         {filteredPriorityQueue.map((item) => {
@@ -2509,121 +2304,36 @@
                             payment: { label: 'Paiement', cls: 'bg-emerald-950/70 border-emerald-700/50 text-emerald-200' },
                           }[item.kind];
                           const isValidating = item.kind === 'proof' && taskBusyMap[item.raw.id] === 'validating';
-
                           return (
                             <div key={item.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                                    <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${typeBadge.cls}`}>
-                                      {typeBadge.label}
-                                    </span>
-                                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold">
-                                      {item.dogName}
-                                    </span>
+                                    <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${typeBadge.cls}`}>{typeBadge.label}</span>
+                                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold">{item.dogName}</span>
                                   </div>
                                   <div className="font-bold text-sm text-[#f7f3e8] truncate">{item.title}</div>
                                   <div className="text-xs text-[#9e947f] mt-0.5">{item.subtitle}</div>
                                 </div>
                               </div>
-
-                              {item.kind === 'proof' && item.raw.signedUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => setLightboxUrl(item.raw.signedUrl)}
-                                  className="inline-flex items-center gap-1.5 text-[11px] text-[#e7c86b] font-semibold"
-                                >
-                                  <Icons.Eye className="w-3.5 h-3.5" /> Ouvrir la preuve en grand
-                                </button>
+                              {item.kind === 'proof' && item.raw.proof_path && (
+                                <button type="button" onClick={() => openProofLightbox(item.raw)} className="inline-flex items-center gap-1.5 text-[11px] text-[#e7c86b] font-semibold"><Icons.Eye className="w-3.5 h-3.5" /> Ouvrir la preuve en grand</button>
                               )}
-
-                              {item.kind === 'proof' && taskErrorMap[item.raw.id] && (
-                                <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">{taskErrorMap[item.raw.id]}</div>
-                              )}
-
+                              {item.kind === 'proof' && taskErrorMap[item.raw.id] && <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">{taskErrorMap[item.raw.id]}</div>}
                               <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#2c2518]">
-                                {item.kind === 'missed' && (
-                                  <button
-                                    onClick={() => openPenaltyModal(item.raw, 'missed')}
-                                    className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold"
-                                  >
-                                    Choisir sanction
-                                  </button>
-                                )}
-
+                                {item.kind === 'missed' && <button onClick={() => openPenaltyModal(item.raw, 'missed')} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold">Choisir sanction</button>}
                                 {item.kind === 'proof' && (
                                   <>
-                                    <button
-                                      disabled={isValidating}
-                                      onClick={() => handleValidateTaskProof(item.raw)}
-                                      className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
-                                    >
-                                      {isValidating ? 'Validation...' : 'Valider'}
-                                    </button>
-                                    <button
-                                      disabled={isValidating}
-                                      onClick={() => openPenaltyModal(item.raw, 'reject')}
-                                      className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
-                                    >
-                                      Refuser
-                                    </button>
+                                    <button disabled={isValidating} onClick={() => handleValidateTaskProof(item.raw)} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50">{isValidating ? 'Validation...' : 'Valider'}</button>
+                                    <button disabled={isValidating} onClick={() => openPenaltyModal(item.raw, 'reject')} className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50">Refuser</button>
                                   </>
                                 )}
-
-                                {item.kind === 'punishment' && (
-                                  <button
-                                    onClick={async () => {
-                                      const ok = await runSb(
-                                        sb.from('punishment_logs').update({ status: 'validated' }).eq('id', item.raw.id),
-                                        'Punition validée !'
-                                      );
-                                      if (!ok) return;
-                                      notify(item.raw.dog_id, `Punition "${item.raw.result}" validée par la Déesse.`, 'punishment').catch((e) => console.warn('NOTIFY_PUN_ERR:', e));
-                                      loadAllData(false);
-                                    }}
-                                    className="px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
-                                  >
-                                    Valider
-                                  </button>
-                                )}
-
-                                {item.kind === 'reward' && (
-                                  <button
-                                    onClick={async () => {
-                                      const ok = await runSb(
-                                        sb.from('reward_redemptions').update({ status: 'delivered' }).eq('id', item.raw.id),
-                                        'Récompense validée !'
-                                      );
-                                      if (!ok) return;
-                                      notify(item.raw.dog_id, `Récompense effectuée : ${item.raw.reward_title}`, 'reward').catch((e) => console.warn('NOTIFY_REW_ERR:', e));
-                                      loadAllData(false);
-                                    }}
-                                    className="px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
-                                  >
-                                    Valider
-                                  </button>
-                                )}
-
+                                {item.kind === 'punishment' && <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'validated' }).eq('id', item.raw.id), 'Punition validée !'); if (!ok) return; notify(item.raw.dog_id, `Punition "${item.raw.result}" validée par la Déesse.`, 'punishment').catch((e) => console.warn('NOTIFY_PUN_ERR:', e)); loadAllData(false); }} className="px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button>}
+                                {item.kind === 'reward' && <button onClick={async () => { const ok = await runSb(sb.from('reward_redemptions').update({ status: 'delivered' }).eq('id', item.raw.id), 'Récompense validée !'); if (!ok) return; notify(item.raw.dog_id, `Récompense effectuée : ${item.raw.reward_title}`, 'reward').catch((e) => console.warn('NOTIFY_REW_ERR:', e)); loadAllData(false); }} className="px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button>}
                                 {item.kind === 'payment' && (
                                   <>
-                                    <button
-                                      onClick={async () => {
-                                        await runSb(sb.from('payments').update({ status: 'validated' }).eq('id', item.raw.id), 'Paiement validé !');
-                                        loadAllData(false);
-                                      }}
-                                      className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
-                                    >
-                                      Valider
-                                    </button>
-                                    <button
-                                      onClick={async () => {
-                                        await runSb(sb.from('payments').update({ status: 'rejected' }).eq('id', item.raw.id), 'Paiement refusé.');
-                                        loadAllData(false);
-                                      }}
-                                      className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
-                                    >
-                                      Refuser
-                                    </button>
+                                    <button onClick={async () => { await runSb(sb.from('payments').update({ status: 'validated' }).eq('id', item.raw.id), 'Paiement validé !'); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button>
+                                    <button onClick={async () => { await runSb(sb.from('payments').update({ status: 'rejected' }).eq('id', item.raw.id), 'Paiement refusé.'); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold">Refuser</button>
                                   </>
                                 )}
                               </div>
@@ -2640,13 +2350,8 @@
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {myDogs.map((dog) => (
                           <div key={dog.id} className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="font-bold text-sm truncate">{dog.username}</div>
-                              <div className="text-xs text-[#e7c86b] font-semibold tabular-nums">{dog.points || 0} pts</div>
-                            </div>
-                            <button type="button" onClick={() => openRemoveDogModal(dog)} className="p-2 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition shrink-0" title="Dissocier ce chien">
-                              <Icons.UserMinus className="w-4 h-4" />
-                            </button>
+                            <div className="min-w-0"><div className="font-bold text-sm truncate">{dog.username}</div><div className="text-xs text-[#e7c86b] font-semibold tabular-nums">{dog.points || 0} pts</div></div>
+                            <button type="button" onClick={() => openRemoveDogModal(dog)} className="p-2 rounded-lg bg-[#111114] border border-rose-900/50 text-rose-300 hover:bg-rose-950/60 transition shrink-0" title="Dissocier ce chien"><Icons.UserMinus className="w-4 h-4" /></button>
                           </div>
                         ))}
                       </div>
@@ -2654,13 +2359,8 @@
                   </section>
                   {currentUser.invite_code && (
                     <section className="p-4 rounded-2xl bg-[#111114] border border-[#3d321c] flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-[10px] uppercase tracking-[0.2em] text-[#9e947f] font-bold">Code d’association</div>
-                        <div className="font-mono font-bold text-base text-[#e7c86b] tracking-wider mt-0.5">{currentUser.invite_code}</div>
-                      </div>
-                      <button type="button" onClick={copyInviteCode} className="px-3.5 py-2 rounded-xl bg-[#18181d] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-[#1f1b10] transition">
-                        <Icons.Copy className="w-3.5 h-3.5" /><span>Copier</span>
-                      </button>
+                      <div><div className="text-[10px] uppercase tracking-[0.2em] text-[#9e947f] font-bold">Code d’association</div><div className="font-mono font-bold text-base text-[#e7c86b] tracking-wider mt-0.5">{currentUser.invite_code}</div></div>
+                      <button type="button" onClick={copyInviteCode} className="px-3.5 py-2 rounded-xl bg-[#18181d] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-[#1f1b10] transition"><Icons.Copy className="w-3.5 h-3.5" /><span>Copier</span></button>
                     </section>
                   )}
                 </div>
@@ -2713,19 +2413,7 @@
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-[11px] text-[#9e947f]">Chiens assignés</label>
-                        {myDogs.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={toggleSelectAllDogs}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                              allDogsSelected
-                                ? 'gold-btn border-[#e7c86b]'
-                                : 'bg-[#070708] border-[#3d321c] text-[#e7c86b] hover:bg-[#1a150b]'
-                            }`}
-                          >
-                            {allDogsSelected ? 'Tous sélectionnés' : 'Tous'}
-                          </button>
-                        )}
+                        {myDogs.length > 0 && <button type="button" onClick={toggleSelectAllDogs} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${allDogsSelected ? 'gold-btn border-[#e7c86b]' : 'bg-[#070708] border-[#3d321c] text-[#e7c86b] hover:bg-[#1a150b]'}`}>{allDogsSelected ? 'Tous sélectionnés' : 'Tous'}</button>}
                       </div>
                       {myDogs.length === 0 ? (
                         <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2">Aucun chien associé.</div>
@@ -2733,21 +2421,7 @@
                         <div className="flex flex-wrap gap-1.5 bg-[#070708] border border-[#2c2518] rounded-xl p-2.5">
                           {myDogs.map((d) => {
                             const checked = newTask.assignedDogIds.includes(d.id);
-                            return (
-                              <button
-                                key={d.id}
-                                type="button"
-                                onClick={() => toggleDogSelection(d.id)}
-                                aria-pressed={checked}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                                  checked
-                                    ? 'bg-[#1f190c] border-[#d4af37] text-[#f3e1a6]'
-                                    : 'bg-[#111114] border-[#2c2518] text-[#9e947f] hover:text-[#f5f2eb]'
-                                }`}
-                              >
-                                {checked ? '✓ ' : ''}{d.username}
-                              </button>
-                            );
+                            return <button key={d.id} type="button" onClick={() => toggleDogSelection(d.id)} aria-pressed={checked} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${checked ? 'bg-[#1f190c] border-[#d4af37] text-[#f3e1a6]' : 'bg-[#111114] border-[#2c2518] text-[#9e947f] hover:text-[#f5f2eb]'}`}>{checked ? '✓ ' : ''}{d.username}</button>;
                           })}
                         </div>
                       )}
@@ -2774,17 +2448,8 @@
                   <div className="space-y-2.5">
                     <SectionHeader icon={Icons.Clock} iconClass="text-[#9e947f]" title="Suivi" count={filteredGoddessTasks.length} />
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={taskDogFilter} onChange={(e) => setTaskDogFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
-                        <option value="all">Tous les chiens</option>
-                        {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
-                      </select>
-                      <select value={taskStatusFilter} onChange={(e) => setTaskStatusFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
-                        <option value="all">Tous statuts</option>
-                        <option value="todo">À faire</option>
-                        <option value="submitted">Preuves à valider</option>
-                        <option value="missed">Choix en attente / Refusées</option>
-                        <option value="validated">Validées</option>
-                      </select>
+                      <select value={taskDogFilter} onChange={(e) => setTaskDogFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"><option value="all">Tous les chiens</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select>
+                      <select value={taskStatusFilter} onChange={(e) => setTaskStatusFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"><option value="all">Tous statuts</option><option value="todo">À faire</option><option value="submitted">Preuves à valider</option><option value="missed">Choix en attente / Refusées</option><option value="validated">Validées</option></select>
                     </div>
                     {filteredGoddessTasks.map((inst) => {
                       const dog = myDogs.find((u) => u.id === inst.dog_id);
@@ -2797,7 +2462,7 @@
                             <div><div className="text-sm font-semibold flex items-center gap-2 flex-wrap">{inst.title_snapshot}{needsDecision && <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-200">CHOIX EN ATTENTE</span>}</div><div className="text-xs text-[#9e947f]">{dog?.username} • {inst.date_label} avant {inst.deadline_time}</div></div>
                             <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${badge}`}>{needsDecision ? 'Non réalisée' : inst.status === 'missed' ? 'Traitée' : inst.status}</span>
                           </div>
-                          {inst.signedUrl && <button type="button" onClick={() => setLightboxUrl(inst.signedUrl)} className="inline-flex items-center gap-1.5 text-[11px] text-[#e7c86b] font-semibold"><Icons.Eye className="w-3.5 h-3.5" /> Voir la preuve photo en grand</button>}
+                          {inst.proof_path && <button type="button" onClick={() => openProofLightbox(inst)} className="inline-flex items-center gap-1.5 text-[11px] text-[#e7c86b] font-semibold"><Icons.Eye className="w-3.5 h-3.5" /> Voir la preuve photo en grand</button>}
                           {isValidating && <div className="text-xs text-emerald-300 bg-emerald-950/60 rounded-xl px-3 py-2">Validation en cours...</div>}
                           {taskErrorMap[inst.id] && <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>}
                           {inst.status === 'submitted' && (
@@ -2810,6 +2475,9 @@
                         </div>
                       );
                     })}
+                    {taskInstances.length >= historyLimit && (
+                      <button type="button" onClick={handleLoadMoreHistory} disabled={refreshing} className="w-full py-2.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b]">{refreshing ? 'Chargement...' : 'Charger plus d’historique'}</button>
+                    )}
                   </div>
                 </div>
               )}
@@ -2820,10 +2488,7 @@
                   <SectionHeader icon={Icons.Award} iconClass="text-[#e7c86b]" title="Récompenses" count={rewards.length} />
                   <form onSubmit={async (e) => { e.preventDefault(); const ok = await runSb(sb.from('rewards').insert({ goddess_id: goddessId, title: newReward.title, cost: Number(newReward.cost) || 50, description: newReward.description }), 'Récompense ajoutée.'); if (!ok) return; setNewReward({ title: '', cost: 100, description: '' }); loadAllData(false); }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
                     <div className="font-editorial font-bold text-xl">Ajouter une récompense</div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <input type="text" required placeholder="Récompense..." value={newReward.title} onChange={(e) => setNewReward({ ...newReward, title: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                      <input type="number" placeholder="Pts" value={newReward.cost} onChange={(e) => setNewReward({ ...newReward, cost: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                    </div>
+                    <div className="grid grid-cols-3 gap-2"><input type="text" required placeholder="Récompense..." value={newReward.title} onChange={(e) => setNewReward({ ...newReward, title: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><input type="number" placeholder="Pts" value={newReward.cost} onChange={(e) => setNewReward({ ...newReward, cost: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /></div>
                     <input type="text" placeholder="Description (optionnel)" value={newReward.description} onChange={(e) => setNewReward({ ...newReward, description: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
                     <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">+ Ajouter la récompense</button>
                   </form>
@@ -2842,9 +2507,7 @@
                       return (
                         <div key={rd.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
                           <div><div className="text-sm font-bold text-[#e7c86b]">{rd.reward_title}</div><div className="text-xs text-[#9e947f] tabular-nums">{dog?.username} • {rd.cost} pts • {rd.date_label}</div></div>
-                          {rd.status === 'pending' ? (
-                            <button onClick={async () => { const ok = await runSb(sb.from('reward_redemptions').update({ status: 'delivered' }).eq('id', rd.id), 'Récompense validée !'); if (!ok) return; notify(rd.dog_id, `Récompense effectuée : ${rd.reward_title}`, 'reward').catch((e) => console.warn('NOTIFY_REW_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold shrink-0">Valider</button>
-                          ) : <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-950/70 text-emerald-300 font-semibold">Validée</span>}
+                          {rd.status === 'pending' ? <button onClick={async () => { const ok = await runSb(sb.from('reward_redemptions').update({ status: 'delivered' }).eq('id', rd.id), 'Récompense validée !'); if (!ok) return; notify(rd.dog_id, `Récompense effectuée : ${rd.reward_title}`, 'reward').catch((e) => console.warn('NOTIFY_REW_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold shrink-0">Valider</button> : <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-950/70 text-emerald-300 font-semibold">Validée</span>}
                         </div>
                       );
                     })}
@@ -2865,6 +2528,7 @@
                       const pastDue = !expiredNextDay && isTaskPastDeadline(inst);
                       const isUploading = taskBusyMap[inst.id] === 'uploading';
                       const canSubmit = inst.status === 'pending' && !expiredNextDay && !pastDue && !isUploading;
+                      const draft = draftProofs[inst.id];
                       const camId = `proof-cam-${inst.id}`;
                       const galId = `proof-gal-${inst.id}`;
                       return (
@@ -2877,12 +2541,28 @@
                           {isUploading && <div className="text-xs text-[#e7c86b] bg-[#1f190c] border border-[#d4af37]/40 rounded-xl px-3 py-2 flex items-center gap-2"><Icons.Refresh className="w-3.5 h-3.5 animate-spin shrink-0" /><span>Envoi de la preuve photo en cours...</span></div>}
                           {taskErrorMap[inst.id] && <div className="text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>}
                           {inst.status === 'pending' && !expiredNextDay && !pastDue && (
-                            <div className="grid grid-cols-2 gap-2">
-                              <label htmlFor={camId} className={`py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4" />{isUploading ? 'Envoi...' : 'Appareil photo'}</label>
-                              <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="sr-only" onChange={(e) => handleUploadProof(inst, e.target.files?.[0], e.target)} />
-                              <label htmlFor={galId} className={`py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4" />Galerie photo</label>
-                              <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="sr-only" onChange={(e) => handleUploadProof(inst, e.target.files?.[0], e.target)} />
-                            </div>
+                            draft ? (
+                              <div className="p-3 rounded-2xl bg-[#070708] border border-[#d4af37]/45 space-y-2.5">
+                                <div className="flex items-center gap-3">
+                                  <img src={draft.previewUrl} alt="Aperçu preuve" className="w-16 h-16 rounded-xl object-cover border border-[#3d321c] shrink-0" />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-bold text-[#f7f3e8]">Aperçu de la preuve</div>
+                                    <div className="text-[11px] text-[#9e947f] tabular-nums">Compressée : ~{draft.sizeKb} Ko</div>
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button type="button" disabled={isUploading} onClick={() => handleSendDraftProof(inst)} className="py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50">{isUploading ? 'Envoi...' : 'Envoyer la preuve'}</button>
+                                  <button type="button" disabled={isUploading} onClick={() => clearProofDraft(inst.id)} className="py-2.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#c7bea9]">Changer</button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-2 gap-2">
+                                <label htmlFor={camId} className={`py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4" />Appareil photo</label>
+                                <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="sr-only" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
+                                <label htmlFor={galId} className={`py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4" />Galerie photo</label>
+                                <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="sr-only" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
+                              </div>
+                            )
                           )}
                           {pastDue && <div className="text-xs text-rose-200 bg-rose-950/50 rounded-xl px-3 py-2">Heure dépassée — remplissage impossible pour aujourd’hui.</div>}
                           {expiredNextDay && <div className="text-xs text-[#9e947f] bg-[#18181d] rounded-xl px-3 py-2">Tâche non réalisée le jour J — expirée.</div>}
@@ -2965,9 +2645,7 @@
                               <div>
                                 <div className="flex items-center gap-2 flex-wrap"><span className={`font-bold text-sm ${w.is_fulfilled ? 'line-through' : ''}`}>{w.title}</span>{renderPriorityBadge(w)}</div>
                                 <div className="text-xs text-[#9e947f] mt-1 tabular-nums">{w.price} €</div>
-                                {isGoddess && !w.is_fulfilled && (
-                                  <select value={w.priority} onChange={async (e) => { await sb.from('wishlist_items').update({ priority: e.target.value }).eq('id', w.id); showToast('Priorité modifiée.'); loadAllData(false); }} className="mt-2 bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#c7bea9]"><option value="high">1 - Peu important</option><option value="normal">2 - Normal</option><option value="urgent">3 - Prioritaire</option></select>
-                                )}
+                                {isGoddess && !w.is_fulfilled && <select value={w.priority} onChange={async (e) => { await sb.from('wishlist_items').update({ priority: e.target.value }).eq('id', w.id); showToast('Priorité modifiée.'); loadAllData(false); }} className="mt-2 bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#c7bea9]"><option value="high">1 - Peu important</option><option value="normal">2 - Normal</option><option value="urgent">3 - Prioritaire</option></select>}
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {wishHref && <a href={wishHref} target="_blank" rel="noreferrer" className="p-2 rounded-xl bg-[#18181d] text-xs"><Icons.ExternalLink className="w-3.5 h-3.5" /></a>}
@@ -3048,22 +2726,8 @@
 
                       <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
                         <h3 className="font-editorial text-xl font-bold">Modèles de punitions prédéfinies</h3>
-                        <form onSubmit={handleAddPreset} className="flex gap-2">
-                          <input type="text" required placeholder="Ex: Tribut 25€, 100 lignes..." value={newPresetLabel} onChange={(e) => setNewPresetLabel(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                          <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0">+ Ajouter</button>
-                        </form>
-                        {punishmentPresets.length === 0 ? (
-                          <div className="text-xs text-[#9e947f]">Aucun raccourci enregistré.</div>
-                        ) : (
-                          <div className="flex flex-wrap gap-2">
-                            {punishmentPresets.map((pr) => (
-                              <div key={pr.id} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border border-[#3d321c] bg-[#070708]">
-                                <span className="text-[#f3e1a6] font-medium">{pr.label}</span>
-                                <button type="button" onClick={async () => { await sb.from('punishment_presets').delete().eq('id', pr.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300">×</button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                        <form onSubmit={handleAddPreset} className="flex gap-2"><input type="text" required placeholder="Ex: Tribut 25€, 100 lignes..." value={newPresetLabel} onChange={(e) => setNewPresetLabel(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0">+ Ajouter</button></form>
+                        {punishmentPresets.length === 0 ? <div className="text-xs text-[#9e947f]">Aucun raccourci enregistré.</div> : <div className="flex flex-wrap gap-2">{punishmentPresets.map((pr) => <div key={pr.id} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border border-[#3d321c] bg-[#070708]"><span className="text-[#f3e1a6] font-medium">{pr.label}</span><button type="button" onClick={async () => { await sb.from('punishment_presets').delete().eq('id', pr.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300">×</button></div>)}</div>}
                       </div>
                     </>
                   ) : (
@@ -3073,8 +2737,8 @@
                       {visiblePunishments.length === 0 ? <div className="p-5 rounded-2xl bg-[#111114] border border-[#2c2518] text-center text-sm text-[#9e947f]">Aucune punition sur votre profil.</div> : (
                         <div className="space-y-3">{visiblePunishments.map((log) => (
                           <div key={log.id} className={`p-4 rounded-2xl border space-y-2.5 ${log.status === 'validated' ? 'bg-[#111114]/50 border-[#2c2518] opacity-70' : 'bg-[#181012] border-rose-900/60'}`}>
-                            <div className="flex justify-between items-start gap-2"><div><div className="font-extrabold text-base text-rose-200">{log.result}</div><div className="text-xs text-[#9e947f] tabular-nums">{log.reason} • {log.date_label}</div></div><span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : log.status === 'dog_done' ? 'bg-[#1f190c] text-[#e7c86b]' : 'bg-rose-950/70 text-rose-200'}`}>{log.status === 'validated' ? 'Validée' : log.status === 'dog_done' ? 'En attente validation' : 'À faire'}</span></div>
-                            {log.status === 'pending' && <button onClick={async () => { await sb.from('punishment_logs').update({ status: 'dog_done' }).eq('id', log.id); showToast('Signalé à la Déesse.'); notify(goddessId, `${currentUser.username} déclare avoir effectué : ${log.result}`, 'punishment').catch((e) => console.warn('NOTIFY_PUN_DONE_ERR:', e)); loadAllData(false); }} className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">J'ai effectué cette punition</button>}
+                            <div className="flex justify-between items-start gap-2"><div><div className="font-extrabold text-base text-rose-200">{log.result}</div><div className="text-xs text-[#9e947f] tabular-nums">{log.reason} • {log.date_label}</div></div><span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : log.status === 'dog_done' ? 'bg-[#1f190c] text-[#e7c86b]' : 'bg-rose-950/70 text-rose-200'}`}>{log.status === 'validated' ? 'Validée' : log.status === 'dog_done' ? 'En attente de validation' : 'À exécuter'}</span></div>
+                            {log.status === 'pending' && <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'dog_done' }).eq('id', log.id), 'Punition marquée comme effectuée.'); if (!ok) return; notify(goddessId, `${currentUser.username} a effectué sa punition : ${log.result}`, 'punishment').catch((e) => console.warn('NOTIFY_PUN_DONE_ERR:', e)); loadAllData(false); }} className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">J'ai effectué cette punition</button>}
                           </div>
                         ))}</div>
                       )}
@@ -3083,157 +2747,122 @@
                 </div>
               )}
 
-              {/* COMPTA / PAIEMENTS */}
-              {((isGoddess && activeTab === 'accounting') || (!isGoddess && activeTab === 'payments')) && (
+              {/* COMPTABILITÉ DÉESSE */}
+              {isGoddess && activeTab === 'accounting' && (
                 <div className="space-y-6">
-                  {!isGoddess && renderDogJournalSection()}
-                  {isGoddess && (
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <h2 className="font-editorial text-2xl font-bold tracking-wide flex items-center gap-2"><Icons.TrendingUp className="w-5 h-5 text-[#e7c86b]" />Comptabilité</h2>
-                      </div>
-                      <div className="p-5 rounded-3xl bg-gradient-to-br from-[#261d09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/50"><div className="text-[11px] uppercase tracking-wider text-[#e7c86b]">Total cumulé validé</div><div className="text-4xl font-extrabold gold-text mt-1 tabular-nums">{accounting.total} €</div></div>
+                  <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/50"><div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Total encaissé (validé)</div><div className="text-4xl font-extrabold text-[#e7c86b] mt-1 tabular-nums">{accounting.total} €</div></div>
 
-                      <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="text-xs font-bold text-[#e7c86b]">Export CSV (tributs validés)</div>
-                          <button type="button" onClick={handleExportPaymentsCsv} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0">
-                            <Icons.Download className="w-3.5 h-3.5" />
-                            <span>Exporter CSV ({filteredValidatedPayments.length})</span>
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <select value={csvDogFilter} onChange={(e) => setCsvDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
-                            <option value="all">Tous les payeurs</option>
-                            {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
-                            {externalContributors.map((ext) => (
-                              <option key={ext.id} value={ext.id}>{ext.username} (Externe)</option>
-                            ))}
-                            <option value="__other__">Autre (tous externes)</option>
-                          </select>
-                          <input type="date" value={csvFromDate} onChange={(e) => setCsvFromDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" title="Date début" />
-                          <input type="date" value={csvToDate} onChange={(e) => setCsvToDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" title="Date fin" />
-                        </div>
-                      </div>
-
-                      <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"><div className="text-xs font-bold text-[#9e947f]">Par chien & contributeurs</div>{accounting.byDog.length === 0 ? <div className="text-xs text-[#7a7160]">Aucun paiement validé.</div> : accounting.byDog.map((d) => <div key={d.id} className="flex justify-between text-sm py-1.5 border-b border-[#1e1b14] last:border-none"><span>{d.username}{d.isExternal ? ' (Externe)' : ''}</span><span className="font-extrabold text-[#e7c86b] tabular-nums">{d.total} €</span></div>)}</div>
-                      <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"><div className="text-xs font-bold text-[#9e947f]">Par mois</div>{accounting.byMonth.length === 0 ? <div className="text-xs text-[#7a7160]">Aucune donnée mensuelle.</div> : accounting.byMonth.map((m) => <div key={m.month} className="space-y-1"><div className="flex justify-between text-xs"><span className="font-semibold tabular-nums">{m.month}</span><span className="font-bold text-[#e7c86b] tabular-nums">{m.sum} €</span></div><div className="h-2 rounded-full bg-[#070708] overflow-hidden"><div className="h-full gold-btn rounded-full" style={{ width: `${Math.min(100, (m.sum / Math.max(...accounting.byMonth.map((x) => x.sum), 1)) * 100)}%` }} /></div></div>)}</div>
-
-                      <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <h3 className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Shield className="w-4 h-4 text-rose-400" />Journal Sanctions & Obéissance</h3>
-                          <div className="flex items-center gap-1.5">
-                            <select value={sanctionDogFilter} onChange={(e) => setSanctionDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs">
-                              <option value="all">Tous les chiens</option>
-                              {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
-                            </select>
-                            <select value={sanctionPeriod} onChange={(e) => setSanctionPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b] font-semibold">
-                              <option value="7d">7j</option>
-                              <option value="30d">30j</option>
-                              <option value="all">Tout</option>
-                            </select>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-4 gap-2 text-center">
-                          <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Réussite</div><div className="text-base font-extrabold text-emerald-400 tabular-nums">{sanctionStats.successRate}%</div></div>
-                          <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Validées</div><div className="text-base font-extrabold text-[#f7f3e8] tabular-nums">{sanctionStats.validatedTasks}</div></div>
-                          <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Échecs</div><div className="text-base font-extrabold text-rose-400 tabular-nums">{sanctionStats.failedTasks}</div></div>
-                          <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Punitions</div><div className="text-base font-extrabold text-[#e7c86b] tabular-nums">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
-                        </div>
-                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
-                          {sanctionStats.logsScope.length === 0 ? (
-                            <div className="text-xs text-[#7a7160] py-2">Aucune punition sur cette période.</div>
-                          ) : sanctionStats.logsScope.slice(0, 15).map((l) => (
-                            <div key={l.id} className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                              <div className="min-w-0">
-                                <div className="font-semibold text-[#f7f3e8] truncate">{myDogs.find((d) => d.id === l.dog_id)?.username || 'Chien'} • {l.result}</div>
-                                <div className="text-[10px] text-[#9e947f] truncate tabular-nums">{l.reason} • {l.date_label}</div>
-                              </div>
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${l.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : l.status === 'dog_done' ? 'bg-[#1f190c] text-[#e7c86b]' : 'bg-rose-950/70 text-rose-200'}`}>
-                                {l.status === 'validated' ? 'Validée' : l.status === 'dog_done' ? 'À valider' : 'En cours'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    </div>
-                  )}
-                  <form onSubmit={async (e) => {
-                    e.preventDefault();
-                    const isExternal = isGoddess && effectivePaymentDogId === '__other__';
-                    const externalLabel = (newPayment.externalName || '').trim() || 'Autre';
-                    const dogId = isGoddess ? (isExternal ? null : effectivePaymentDogId) : currentUser.id;
-                    const payerLabel = isGoddess
-                      ? (isExternal ? externalLabel : (myDogs.find((d) => d.id === dogId)?.username || 'Chien'))
-                      : currentUser.username;
-                    const ok = await runSb(sb.from('payments').insert({
-                      goddess_id: goddessId,
-                      dog_id: dogId,
-                      payer_name: payerLabel,
-                      amount: Number(newPayment.amount) || 0,
-                      method: newPayment.method || paymentLinks[0]?.platform || 'Manuel',
-                      note: newPayment.note || 'Tribut',
-                      status: isGoddess ? 'validated' : 'pending',
-                      added_by: currentUser.username,
-                      paid_at: todayIso()
-                    }), isGoddess ? 'Paiement ajouté.' : 'Paiement déclaré.');
-                    if (!ok) return;
-                    if (!isGoddess) notify(goddessId, `${currentUser.username} a déclaré un paiement de ${newPayment.amount} € (${newPayment.method || 'Manuel'}).`, 'payment').catch((e) => console.warn('NOTIFY_PAY_ERR:', e));
-                    setNewPayment({ dogId: '', externalName: '', amount: '', method: '', note: '' });
-                    loadAllData(false);
-                  }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
-                    <div className="font-editorial font-bold text-xl">{isGoddess ? 'Ajouter un paiement' : 'Déclarer un paiement'}</div>
-                    {isGoddess && (
-                      <div className="space-y-2">
-                        <select value={effectivePaymentDogId} onChange={(e) => setNewPayment({ ...newPayment, dogId: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
+                  <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                    <h2 className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.CreditCard className="w-4 h-4 text-[#e7c86b]" />Enregistrer un tribut</h2>
+                    <form onSubmit={async (e) => {
+                      e.preventDefault();
+                      const isOther = effectivePaymentDogId === '__other__';
+                      const payerName = isOther ? ((newPayment.externalName || '').trim() || 'Autre') : (myDogs.find((d) => d.id === effectivePaymentDogId)?.username || 'Chien');
+                      const payload = { goddess_id: goddessId, dog_id: isOther ? null : effectivePaymentDogId, payer_name: payerName, amount: Number(newPayment.amount) || 0, method: newPayment.method || 'Direct', note: newPayment.note || 'Tribut', paid_at: todayIso(), status: 'validated', added_by: 'goddess' };
+                      const ok = await runSb(sb.from('payments').insert(payload), 'Tribut enregistré et validé.');
+                      if (!ok) return;
+                      setNewPayment({ dogId: newPayment.dogId, externalName: '', amount: '', method: '', note: '' });
+                      loadAllData(false);
+                    }} className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select value={effectivePaymentDogId} onChange={(e) => setNewPayment({ ...newPayment, dogId: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs text-[#f7f3e8] font-semibold">
                           {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
-                          <option value="__other__">Autre (contributeur externe)</option>
+                          <option value="__other__">Autre (externe)</option>
                         </select>
-                        {effectivePaymentDogId === '__other__' && (
-                          <input
-                            type="text"
-                            placeholder="Nom du contributeur (ex: Invité, Anonyme, Autre...)"
-                            value={newPayment.externalName}
-                            onChange={(e) => setNewPayment({ ...newPayment, externalName: e.target.value })}
-                            className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
-                          />
-                        )}
+                        <input type="number" required min="1" step="0.01" placeholder="Montant €" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                      </div>
+                      {effectivePaymentDogId === '__other__' && <input type="text" placeholder="Nom du payeur (optionnel, défaut : Autre)" value={newPayment.externalName} onChange={(e) => setNewPayment({ ...newPayment, externalName: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />}
+                      <div className="grid grid-cols-2 gap-2">
+                        <input type="text" placeholder="Plateforme (Revolut, PayPal...)" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                        <input type="text" placeholder="Motif (optionnel)" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                      </div>
+                      <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">+ Ajouter le tribut</button>
+                    </form>
+                  </section>
+
+                  <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h2 className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Download className="w-4 h-4 text-[#e7c86b]" />Export CSV des tributs validés</h2>
+                      <span className="text-xs text-[#e7c86b] font-semibold tabular-nums">{filteredValidatedPayments.length} ligne(s)</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select value={csvDogFilter} onChange={(e) => setCsvDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
+                        <option value="all">Tous les payeurs</option>
+                        {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
+                        {externalContributors.map((ext) => <option key={ext.id} value={ext.id}>{ext.username} (externe)</option>)}
+                        <option value="__other__">Autre (externe)</option>
+                      </select>
+                      <input type="date" value={csvFromDate} onChange={(e) => setCsvFromDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" title="Date début" />
+                      <input type="date" value={csvToDate} onChange={(e) => setCsvToDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" title="Date fin" />
+                    </div>
+                    <button type="button" onClick={handleExportPaymentsCsv} className="w-full py-2.5 rounded-xl bg-[#18181d] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-extrabold inline-flex items-center justify-center gap-2 hover:bg-[#1f1b10] transition"><Icons.Download className="w-4 h-4" />Télécharger l’export CSV</button>
+                  </section>
+
+                  <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                    <h2 className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Shield className="w-4 h-4 text-[#e7c86b]" />Suivi des sanctions & discipline</h2>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select value={sanctionDogFilter} onChange={(e) => setSanctionDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"><option value="all">Tous les chiens</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select>
+                      <select value={sanctionPeriod} onChange={(e) => setSanctionPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs text-[#e7c86b] font-semibold"><option value="7d">7 jours</option><option value="30d">30 jours</option><option value="all">Tout l’historique</option></select>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Réussite</div><div className="text-xl font-extrabold text-emerald-400 tabular-nums mt-0.5">{sanctionStats.successRate}%</div></div>
+                      <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Échecs/Refus</div><div className="text-xl font-extrabold text-rose-400 tabular-nums mt-0.5">{sanctionStats.failedTasks}</div></div>
+                      <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Punitions OK</div><div className="text-xl font-extrabold text-[#e7c86b] tabular-nums mt-0.5">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
+                    </div>
+                    {sanctionStats.logsScope.length > 0 && (
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                        {sanctionStats.logsScope.slice(0, 12).map((log) => (
+                          <div key={log.id} className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
+                            <div className="min-w-0"><div className="font-semibold text-[#f7f3e8] truncate">{log.result}</div><div className="text-[10px] text-[#9e947f] truncate">{myDogs.find((d) => d.id === log.dog_id)?.username || 'Chien'} • {log.reason || 'Sanction'} • {log.date_label}</div></div>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-rose-950/70 text-rose-200'}`}>{log.status === 'validated' ? 'Exécutée' : 'En cours'}</span>
+                          </div>
+                        ))}
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-2"><input type="number" step="0.01" required placeholder="Montant €" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /><input type="text" placeholder="Plateforme (Revolut...)" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" /></div>
-                    <input type="text" placeholder="Motif / note..." value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                    <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">{isGoddess ? 'Enregistrer (validé)' : 'Envoyer pour validation'}</button>
-                  </form>
-                  <div className="space-y-2">{visiblePayments.map((p) => {
-                    const payerDisplay = p.dog_id ? (myDogs.find((u) => u.id === p.dog_id)?.username || p.payer_name || 'Chien') : (p.payer_name || 'Autre');
-                    return (
-                      <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
-                        <div><div className="font-bold text-sm tabular-nums">{p.amount} € <span className="text-xs font-normal text-[#9e947f]">via {p.method}</span></div><div className="text-[11px] text-[#9e947f] tabular-nums">{payerDisplay} • {p.note} • {p.paid_at}</div></div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isGoddess && p.status === 'pending' ? (
-                            <><button onClick={async () => { await sb.from('payments').update({ status: 'validated' }).eq('id', p.id); showToast('Paiement validé !'); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-emerald-950/70 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await sb.from('payments').update({ status: 'rejected' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-rose-950/70 text-rose-200 text-xs font-bold">Refuser</button></>
-                          ) : <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'rejected' ? 'bg-rose-950/70 text-rose-200' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{p.status === 'validated' ? 'Validé' : p.status === 'rejected' ? 'Refusé' : 'En attente'}</span>}
-                          {isGoddess && <button onClick={async () => { if (!window.confirm('Supprimer ce paiement ?')) return; await sb.from('payments').delete().eq('id', p.id); loadAllData(false); }} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>}
-                        </div>
+                  </section>
+
+                  <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
+                    <h2 className="font-editorial font-bold text-xl">Par chien & contributeur</h2>
+                    {accounting.byDog.map((d) => <div key={d.id} className="flex justify-between text-sm py-1 border-b border-[#1e1b14] last:border-0"><span>{d.username}{d.isExternal ? <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-[#1f190c] text-[#9e947f]">Externe</span> : null}</span><span className="font-bold text-[#e7c86b] tabular-nums">{d.total} €</span></div>)}
+                  </section>
+                  {accounting.byMonth.length > 0 && <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"><h2 className="font-editorial font-bold text-xl">Par mois</h2>{accounting.byMonth.map((m) => <div key={m.month} className="flex justify-between text-sm py-1 border-b border-[#1e1b14] last:border-0"><span>{m.month}</span><span className="font-bold text-emerald-400 tabular-nums">{m.sum} €</span></div>)}</section>}
+                  <section className="space-y-2.5">
+                    <h2 className="font-editorial font-bold text-xl">Historique des paiements</h2>
+                    {visiblePayments.map((p) => (
+                      <div key={p.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2">
+                        <div className="flex justify-between items-start gap-2"><div><div className="font-bold text-sm tabular-nums">{p.amount} € • {p.method}</div><div className="text-xs text-[#9e947f]">{myDogs.find((d) => d.id === p.dog_id)?.username || p.payer_name || 'Autre'} • {p.note || 'Tribut'} • {p.paid_at}</div></div><span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'rejected' ? 'bg-rose-950/70 text-rose-200' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{p.status}</span></div>
+                        {p.status === 'pending' && <div className="grid grid-cols-2 gap-2 pt-1"><button onClick={async () => { await runSb(sb.from('payments').update({ status: 'validated' }).eq('id', p.id), 'Paiement validé !'); loadAllData(false); }} className="py-2 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await runSb(sb.from('payments').update({ status: 'rejected' }).eq('id', p.id), 'Paiement refusé.'); loadAllData(false); }} className="py-2 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold">Refuser</button></div>}
                       </div>
-                    );
-                  })}</div>
+                    ))}
+                  </section>
+                </div>
+              )}
+
+              {/* TRIBUTS CHIEN */}
+              {!isGoddess && activeTab === 'payments' && (
+                <div className="space-y-6">
+                  <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/50 flex items-center justify-between"><div><div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Mes tributs validés</div><div className="text-3xl font-extrabold text-[#e7c86b] mt-0.5 tabular-nums">{dogValidatedPaymentsTotal} €</div></div><Icons.CreditCard className="w-8 h-8 text-[#e7c86b]" /></div>
+                  <form onSubmit={async (e) => { e.preventDefault(); const ok = await runSb(sb.from('payments').insert({ goddess_id: goddessId, dog_id: currentUser.id, payer_name: currentUser.username, amount: Number(newPayment.amount) || 0, method: newPayment.method || 'Direct', note: newPayment.note || 'Tribut', paid_at: todayIso(), status: 'pending', added_by: 'dog' }), 'Paiement déclaré ! En attente de validation.'); if (!ok) return; notify(goddessId, `${currentUser.username} a déclaré un paiement de ${newPayment.amount} € (${newPayment.method || 'Direct'}).`, 'payment').catch((e) => console.warn('NOTIFY_PAY_ERR:', e)); setNewPayment({ dogId: '', externalName: '', amount: '', method: '', note: '' }); loadAllData(false); }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                    <div className="font-editorial font-bold text-xl">Déclarer un paiement</div>
+                    <div className="grid grid-cols-2 gap-2"><input type="number" required min="1" step="0.01" placeholder="Montant €" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /><input type="text" placeholder="Plateforme (Revolut, PayPal...)" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /></div>
+                    <input type="text" placeholder="Motif (optionnel)" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
+                    <button type="submit" className="w-full py-3 rounded-xl gold-btn font-extrabold text-sm">Envoyer la déclaration</button>
+                  </form>
+                  {renderDogJournalSection()}
+                  <div className="space-y-2.5"><h3 className="font-editorial text-xl font-bold">Mes déclarations</h3>{visiblePayments.map((p) => <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex justify-between items-center text-xs"><div><div className="font-bold text-sm tabular-nums">{p.amount} € • {p.method}</div><div className="text-[#9e947f]">{p.note || 'Tribut'} • {p.paid_at}</div></div><span className={`px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'rejected' ? 'bg-rose-950/70 text-rose-200' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{p.status === 'validated' ? 'Validé' : p.status === 'rejected' ? 'Refusé' : 'En attente'}</span></div>)}</div>
                 </div>
               )}
             </MainErrorBoundary>
           </main>
 
           <nav className="fixed bottom-0 inset-x-0 bg-[#0b0b0d]/95 border-t border-[#2c2518] z-30 backdrop-blur-md ios-safe-bottom">
-            <div className="max-w-xl mx-auto grid grid-cols-6 px-1 py-1.5">
+            <div className="max-w-xl mx-auto grid grid-cols-6">
               {tabs.map((t) => {
-                const Icon = t.icon, active = activeTab === t.id;
+                const Icon = t.icon; const active = activeTab === t.id;
                 return (
-                  <button key={t.id} onClick={() => setActiveTab(t.id)} className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${active ? 'text-[#e7c86b]' : 'text-[#8e8574]'}`}>
-                    <div className="relative">
-                      <Icon className="w-5 h-5" />
-                      {t.badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{t.badge > 9 ? '9+' : t.badge}</span>}
-                    </div>
-                    <span className="text-[10px] font-semibold mt-0.5 truncate max-w-full">{t.label}</span>
+                  <button key={t.id} onClick={() => setActiveTab(t.id)} className={`relative py-2.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${active ? 'text-[#e7c86b]' : 'text-[#8c8270] hover:text-[#d6cbb3]'}`}>
+                    <div className="relative"><Icon className="w-5 h-5" />{t.badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{t.badge > 9 ? '9+' : t.badge}</span>}</div>
+                    <span className="truncate max-w-full px-0.5">{t.label}</span>
                   </button>
                 );
               })}
