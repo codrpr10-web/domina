@@ -67,6 +67,8 @@
     const PUSH_FUNCTION_NAME = 'smooth-endpoint';
     const REMINDER_STORAGE_KEY = 'regence_rem_3h_v1';
     const OFFLINE_QUEUE_KEY = 'regence_offline_queue_v1';
+    const VALID_TABS = new Set(['home', 'tasks', 'rewards', 'wheel', 'goddess_space', 'accounting', 'payments']);
+    const VALID_SUBTABS = new Set(['payments', 'wishlist', 'dates']);
 
     const { useState, useEffect, useMemo, useRef } = React;
     const isConfigured = SUPABASE_URL.startsWith('http') && !SUPABASE_URL.includes('COLLEZ_VOTRE') && !SUPABASE_KEY.includes('COLLEZ_VOTRE');
@@ -490,6 +492,60 @@
       const isGoddess = currentUser?.role === 'goddess';
       const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
 
+      // --- ÉTAPE 3 : Application des deep links ---
+      const applyDeepLink = ({ tab, subtab, filter } = {}) => {
+        if (tab && VALID_TABS.has(tab)) {
+          setActiveTab(tab);
+        }
+        if (subtab && VALID_SUBTABS.has(subtab)) {
+          setGoddessSubTab(subtab);
+        }
+        if (filter && ['all', 'todo', 'submitted', 'missed', 'validated'].includes(filter)) {
+          setTaskStatusFilter(filter);
+        }
+      };
+
+      useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const tab = params.get('tab');
+        const subtab = params.get('subtab');
+        const filter = params.get('filter');
+        if (tab || subtab || filter) {
+          applyDeepLink({ tab, subtab, filter });
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+
+        const onSwMessage = (event) => {
+          if (event?.data?.type === 'DEEP_LINK') {
+            applyDeepLink({
+              tab: event.data.tab,
+              subtab: event.data.subtab,
+              filter: event.data.filter,
+            });
+          }
+        };
+
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.addEventListener('message', onSwMessage);
+        }
+        return () => {
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.removeEventListener('message', onSwMessage);
+          }
+        };
+      }, []);
+
+      const handleNotificationClick = async (n) => {
+        const meta = getDeepLinkMeta(currentUser?.id, n.type, n.message);
+        applyDeepLink(meta);
+        setNotifOpen(false);
+        if (!n.is_read && sb) {
+          await sb.from('notifications').update({ is_read: true }).eq('id', n.id);
+          loadAllData(false);
+        }
+      };
+      // --- FIN ÉTAPE 3 ---
+
       const allDogIds = useMemo(() => myDogs.map((d) => d.id), [myDogs]);
       const allDogsSelected = allDogIds.length > 0 && allDogIds.every((id) => newTask.assignedDogIds.includes(id));
 
@@ -547,7 +603,7 @@
         if (instErr) return showToast('Erreur suppression occurrences : ' + instErr.message);
 
         const { error: tplErr } = await sb.from('task_templates').delete().eq('id', tpl.id);
-        if (tplErr) return showToast('Erreur suppression règle : ' + tplErr.message);
+        if (tplErr) return showToast('Erreur suppression règle : ' + tpl.message);
 
         await cleanupOrphanNotificationsForTemplate(tpl, removedInstances);
 
@@ -626,16 +682,57 @@
         setPushBusy(false);
       };
 
-      const sendPushToUser = async (targetUserId, title, body, url = './', tag = 'regence-notif', category = 'system') => {
+      // --- ÉTAPE 2 : getDeepLinkMeta, sendPushToUser et notify ---
+      const getDeepLinkMeta = (targetUserId, type, message = '') => {
+        const isTargetGoddess = targetUserId === goddessId && isGoddess;
+        if (type === 'task') {
+          if (isTargetGoddess) {
+            const isMissed = /non réalisée à temps|hors délai/i.test(message);
+            return { tab: 'tasks', filter: isMissed ? 'missed' : 'submitted', subtab: null };
+          }
+          return { tab: 'tasks', filter: 'all', subtab: null };
+        }
+        if (type === 'punishment') {
+          return { tab: 'wheel', filter: null, subtab: null };
+        }
+        if (type === 'reward') {
+          return { tab: 'rewards', filter: null, subtab: null };
+        }
+        if (type === 'payment') {
+          return { tab: isTargetGoddess ? 'accounting' : 'payments', filter: null, subtab: null };
+        }
+        if (type === 'points') {
+          return { tab: 'home', filter: null, subtab: null };
+        }
+        return { tab: 'home', filter: null, subtab: null };
+      };
+
+      const sendPushToUser = async (targetUserId, title, body, meta = {}, tag = 'regence-notif', category = 'system') => {
         if (!sb || !targetUserId) return;
         try {
           const { data: sData } = await sb.auth.getSession();
           const token = sData?.session?.access_token;
           if (!token) return;
+          const params = new URLSearchParams();
+          if (meta.tab) params.set('tab', meta.tab);
+          if (meta.subtab) params.set('subtab', meta.subtab);
+          if (meta.filter) params.set('filter', meta.filter);
+          const url = params.toString() ? `./?${params.toString()}` : (meta.url || './');
+
           const res = await fetch(`${SUPABASE_URL}/functions/v1/${PUSH_FUNCTION_NAME}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ target_user_id: targetUserId, title, body, url, tag, category }),
+            body: JSON.stringify({
+              target_user_id: targetUserId,
+              title,
+              body,
+              url,
+              tab: meta.tab || null,
+              subtab: meta.subtab || null,
+              filter: meta.filter || null,
+              tag,
+              category,
+            }),
           });
           if (!res.ok) console.warn('PUSH_INVOKE_ERR:', res.status);
         } catch (err) {
@@ -645,8 +742,10 @@
 
       const notify = async (targetUserId, message, type) => {
         await sb.from('notifications').insert({ target_user_id: targetUserId, message, type, date_label: todayIso() });
-        await sendPushToUser(targetUserId, 'Régence', message, './', `regence-${type}`, type);
+        const meta = getDeepLinkMeta(targetUserId, type, message);
+        await sendPushToUser(targetUserId, 'Régence', message, meta, `regence-${type}`, type);
       };
+      // --- FIN ÉTAPE 2 ---
 
       const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null, force = false) => {
         if (!sb) { setLoading(false); return; }
@@ -2063,10 +2162,15 @@
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-[#1e1b14]">
                   {notifications.filter((n) => !n._orphaned).length === 0 ? <div className="p-5 text-center text-xs text-[#9e947f]">Aucune notification.</div> : notifications.filter((n) => !n._orphaned).slice(0, 12).map((n) => (
-                    <div key={n.id} className={`px-4 py-2.5 text-xs flex items-start justify-between gap-3 ${n.is_read ? 'text-[#9e947f] bg-[#111114]' : 'text-[#f7f3e8] bg-[#1c160a]'}`}>
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => handleNotificationClick(n)}
+                      className={`w-full text-left px-4 py-2.5 text-xs flex items-start justify-between gap-3 transition hover:bg-[#221b0e] ${n.is_read ? 'text-[#9e947f] bg-[#111114]' : 'text-[#f7f3e8] bg-[#1c160a]'}`}
+                    >
                       <span className="leading-relaxed">{n.message}</span>
                       <span className="text-[10px] text-[#7a7160] shrink-0 tabular-nums mt-0.5">{n.date_label}</span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -2943,96 +3047,85 @@
                     <input type="number" required min="1" placeholder="Montant (€)" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs" />
                     <input type="text" placeholder="Plateforme" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs" />
                   </div>
-                  <input type="text" placeholder="Motif (Tribut, Wishlist...)" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs" />
-                  <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">{isGoddess ? 'Enregistrer (Validé)' : 'Envoyer pour validation'}</button>
+                  <input type="text" placeholder="Motif (Tribut, Wishlist...)" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-xs" />
+                  <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">{isGoddess ? 'Enregistrer le paiement' : 'Envoyer pour confirmation'}</button>
                 </form>
 
                 {isGoddess && (
-                  <>
-                    <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">Export CSV (tributs validés)</div>
-                        <button type="button" onClick={handleExportPaymentsCsv} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5">
-                          <Icons.Download className="w-3.5 h-3.5" /><span>Exporter CSV ({filteredValidatedPayments.length})</span>
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <select value={csvDogFilter} onChange={(e) => setCsvDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
-                          <option value="all">Tous les chiens</option>
-                          {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
-                          {externalContributors.map((ext) => <option key={ext.id} value={ext.id}>{ext.username} (Autre)</option>)}
-                          <option value="__other__">Tous les Autre</option>
-                        </select>
-                        <input type="date" value={csvFromDate} onChange={(e) => setCsvFromDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" aria-label="Date début" />
-                        <input type="date" value={csvToDate} onChange={(e) => setCsvToDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" aria-label="Date fin" />
-                      </div>
-                    </section>
-
-                    <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <h3 className="font-editorial font-bold text-xl flex items-center gap-2"><Icons.Shield className="w-4 h-4 text-rose-400" />Historique des sanctions par Chien</h3>
-                        <div className="flex gap-2">
-                          <select value={sanctionDogFilter} onChange={(e) => setSanctionDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs">
-                            <option value="all">Tous les chiens</option>
-                            {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
-                          </select>
-                          <select value={sanctionPeriod} onChange={(e) => setSanctionPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs">
-                            <option value="7d">7 jours</option>
-                            <option value="30d">30 jours</option>
-                            <option value="all">Tout</option>
-                          </select>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-4 gap-2 text-center">
-                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Validées</div><div className="text-base font-extrabold text-emerald-400 tabular-nums">{sanctionStats.validatedTasks}</div></div>
-                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Refus/Ratées</div><div className="text-base font-extrabold text-rose-400 tabular-nums">{sanctionStats.failedTasks}</div></div>
-                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Punitions</div><div className="text-base font-extrabold text-[#e7c86b] tabular-nums">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
-                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Réussite</div><div className="text-base font-extrabold text-[#f7f3e8] tabular-nums">{sanctionStats.successRate}%</div></div>
-                      </div>
-                      <div className="space-y-2 max-h-60 overflow-y-auto">
-                        {sanctionStats.logsScope.length === 0 ? (
-                          <div className="text-xs text-[#9e947f]">Aucune sanction sur cette période.</div>
-                        ) : sanctionStats.logsScope.map((log) => {
-                          const dog = myDogs.find((u) => u.id === log.dog_id);
-                          return (
-                            <div key={log.id} className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                              <div><div className="font-bold text-rose-200">{log.result}</div><div className="text-[11px] text-[#9e947f]">{dog?.username || 'Chien'} • {log.reason} • {log.date_label}</div></div>
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{log.status === 'validated' ? 'Validée' : 'En cours'}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  </>
+                  <div className="p-4 rounded-2xl bg-[#111114] border border-[#3d321c] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-editorial font-bold text-xl">Export CSV (tributs validés)</div>
+                      <button type="button" onClick={handleExportPaymentsCsv} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0">
+                        <Icons.Download className="w-3.5 h-3.5" /><span>Exporter CSV</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select value={csvDogFilter} onChange={(e) => setCsvDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
+                        <option value="all">Tous les payeurs</option>
+                        {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
+                        <option value="__other__">Autres (tous)</option>
+                        {externalContributors.map((ext) => <option key={ext.id} value={ext.id}>Autre : {ext.username}</option>)}
+                      </select>
+                      <input type="date" value={csvFromDate} onChange={(e) => setCsvFromDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                      <input type="date" value={csvToDate} onChange={(e) => setCsvToDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                    </div>
+                  </div>
                 )}
 
-                <div className="space-y-2">{visiblePayments.map((p) => {
-                  const dog = myDogs.find((u) => u.id === p.dog_id);
-                  const payerLabel = dog?.username || p.payer_name || 'Autre';
-                  return (
-                    <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
-                      <div><div className="text-sm font-bold tabular-nums">{p.amount} € • {payerLabel}</div><div className="text-xs text-[#9e947f] tabular-nums">{p.method} • {p.note} • {p.paid_at}</div></div>
-                      <div className="flex items-center gap-1.5">
-                        {isGoddess && p.status === 'pending' ? (<><button onClick={async () => { await sb.from('payments').update({ status: 'validated' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-emerald-950/70 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await sb.from('payments').update({ status: 'rejected' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-rose-950/70 text-rose-200 text-xs font-bold">Refuser</button></>) : <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'rejected' ? 'bg-rose-950/70 text-rose-200' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{p.status === 'validated' ? 'Validé' : p.status === 'rejected' ? 'Refusé' : 'En attente'}</span>}
-                        {isGoddess && <button onClick={async () => { if (!window.confirm('Supprimer cet enregistrement ?')) return; await sb.from('payments').delete().eq('id', p.id); loadAllData(false); }} className="p-1 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>}
+                <div className="space-y-2.5"><div className="text-sm font-bold text-[#9e947f]">Historique des paiements</div>{visiblePayments.map((p) => { const dog = myDogs.find((u) => u.id === p.dog_id); const payerLabel = dog?.username || p.payer_name || 'Autre'; return <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2"><div><div className="font-bold text-sm tabular-nums">{p.amount} € • <span className="text-[#e7c86b]">{payerLabel}</span>{!dog && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-[#1f190c] border border-[#d4af37]/35 text-[#e7c86b]">Autre</span>} <span className="text-xs font-normal text-[#9e947f]">via {p.method}</span></div><div className="text-xs text-[#7a7160] tabular-nums">{p.note} • {p.paid_at}</div></div><div className="flex items-center gap-1.5 shrink-0">{isGoddess && p.status === 'pending' ? <><button onClick={async () => { await runSb(sb.from('payments').update({ status: 'validated' }).eq('id', p.id), 'Paiement validé !'); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await runSb(sb.from('payments').update({ status: 'rejected' }).eq('id', p.id), 'Paiement refusé.'); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 text-rose-200 text-xs font-bold">Refuser</button></> : <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'rejected' ? 'bg-rose-950/70 text-rose-200' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{p.status === 'validated' ? 'Validé' : p.status === 'rejected' ? 'Refusé' : 'En attente'}</span>}{isGoddess && <button onClick={async () => { await sb.from('payments').delete().eq('id', p.id); loadAllData(false); }} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>}</div></div>; })}</div>
+
+                {isGoddess && (
+                  <div className="space-y-4 pt-3 border-t border-[#2c2518]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h2 className="font-editorial text-2xl font-bold tracking-wide flex items-center gap-2"><Icons.Shield className="w-5 h-5 text-rose-400" />Statistiques & Historique des sanctions</h2>
+                      <div className="flex items-center gap-2">
+                        <select value={sanctionDogFilter} onChange={(e) => setSanctionDogFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs">
+                          <option value="all">Tous les chiens</option>
+                          {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
+                        </select>
+                        <select value={sanctionPeriod} onChange={(e) => setSanctionPeriod(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs">
+                          <option value="7d">7 jours</option>
+                          <option value="30d">30 jours</option>
+                          <option value="all">Tout</option>
+                        </select>
                       </div>
                     </div>
-                  );
-                })}</div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[10px] uppercase tracking-wider text-[#9e947f]">Tâches réussies</div><div className="text-2xl font-extrabold text-emerald-400 mt-0.5 tabular-nums">{sanctionStats.validatedTasks}</div></div>
+                      <div className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[10px] uppercase tracking-wider text-[#9e947f]">Tâches ratées</div><div className="text-2xl font-extrabold text-rose-400 mt-0.5 tabular-nums">{sanctionStats.failedTasks}</div></div>
+                      <div className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[10px] uppercase tracking-wider text-[#9e947f]">Punitions exécutées</div><div className="text-2xl font-extrabold text-[#e7c86b] mt-0.5 tabular-nums">{sanctionStats.executedPunishments}</div></div>
+                      <div className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518]"><div className="text-[10px] uppercase tracking-wider text-[#9e947f]">Taux de réussite</div><div className="text-2xl font-extrabold text-[#f7f3e8] mt-0.5 tabular-nums">{sanctionStats.successRate}%</div></div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {sanctionStats.logsScope.length === 0 ? (
+                        <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">Aucune punition sur cette période.</div>
+                      ) : sanctionStats.logsScope.map((log) => {
+                        const dog = myDogs.find((u) => u.id === log.dog_id);
+                        return (
+                          <div key={log.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
+                            <div><div className="font-bold text-rose-200">{log.result} <span className="text-[#9e947f] font-normal">({dog?.username})</span></div><div className="text-[#7a7160] tabular-nums">{log.wheel_name} • {log.reason} • {log.date_label}</div></div>
+                            {log.status !== 'validated' ? <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'validated' }).eq('id', log.id), 'Punition validée !'); if (!ok) return; await notify(log.dog_id, `Punition "${log.result}" validée par la Déesse.`, 'punishment'); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold shrink-0">Valider</button> : <span className="text-emerald-300 font-semibold shrink-0">Validée</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </main>
 
-          <nav className="fixed bottom-0 inset-x-0 bg-[#0b0b0d]/95 border-t border-[#2c2518] z-30 ios-safe-bottom backdrop-blur-md">
-            <div className="max-w-xl mx-auto grid grid-cols-6">
-              {tabs.map((t) => {
-                const Icon = t.icon;
-                const active = activeTab === t.id;
+          <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#0b0b0d]/95 border-t border-[#2c2518] backdrop-blur-md ios-safe-bottom">
+            <div className="max-w-xl mx-auto px-1 py-2 grid grid-cols-6 gap-0.5">
+              {tabs.map((tab) => {
+                const Icon = tab.icon, active = activeTab === tab.id;
                 return (
-                  <button key={t.id} onClick={() => setActiveTab(t.id)} className={`relative py-2.5 flex flex-col items-center gap-0.5 text-[10px] font-semibold transition ${active ? 'text-[#e7c86b]' : 'text-[#8e8574]'}`}>
-                    {active && <span className="absolute top-0 inset-x-3 h-0.5 rounded-full gold-btn" />}
-                    <span className="relative"><Icon className="w-5 h-5" />{t.badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{t.badge > 9 ? '9+' : t.badge}</span>}</span>
-                    <span className="truncate max-w-full px-0.5">{t.label}</span>
+                  <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${active ? 'text-[#e7c86b]' : 'text-[#7a7160] hover:text-[#c7bea9]'}`}>
+                    {active && <span className="absolute top-0 w-7 h-0.5 rounded-full gold-btn" />}
+                    <div className="relative"><Icon className="w-5 h-5" />{tab.badge > 0 && <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{tab.badge}</span>}</div>
+                    <span className="text-[9.5px] font-medium mt-1 truncate max-w-full">{tab.label}</span>
                   </button>
                 );
               })}
@@ -3042,8 +3135,7 @@
       );
     }
 
-    const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<App />);
-  </script>
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
 </body>
 </html>
