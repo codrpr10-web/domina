@@ -1,4 +1,4 @@
-const CACHE_NAME = 'regence-cache-v14';
+const CACHE_NAME = 'regence-cache-v15';
 const VALID_TABS = new Set(['home', 'tasks', 'rewards', 'wheel', 'goddess_space', 'accounting', 'payments']);
 const VALID_SUBTABS = new Set(['payments', 'wishlist', 'dates']);
 
