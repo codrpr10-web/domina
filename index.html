@@ -900,7 +900,7 @@
           if (!gId) { setLoading(false); return; }
 
           const [pRes, lRes, wRes, tRes, tiRes, rRes, rdRes, whRes, psRes, plRes, dRes, payRes, nRes, prRes] = await Promise.all([
-            sb.from('profiles').select('id, email, username, role, invite_code, points, linked_goddess_id').or_(`id.eq.${prof.id},linked_goddess_id.eq.${gId},id.eq.${gId}`),
+            sb.from('profiles').select('*'),
             sb.from('payment_links').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('wishlist_items').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('task_templates').select('*').eq('goddess_id', gId).order('created_at'),
