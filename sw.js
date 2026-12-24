@@ -1,4 +1,4 @@
-const CACHE_VERSION = "regence-v2026-12-24-4";
+const CACHE_VERSION = "regence-v2026-12-24-5";
 const STATIC_ASSETS = ["./", "./index.html", "./manifest.json", "./icon-notif-v2.png"];
 
 let notifPrefs = {
@@ -10,12 +10,13 @@ let notifPrefs = {
 };
 
 function buildTargetUrl(data = {}) {
-  if (data.url) return data.url;
   const params = new URLSearchParams();
   if (data.tab) params.set("tab", data.tab);
+  if (data.subtab) params.set("subtab", data.subtab);
   if (data.filter) params.set("filter", data.filter);
   const query = params.toString();
-  return query ? `./?${query}` : "./";
+  if (query) return `./?${query}`;
+  return data.url || "./";
 }
 
 self.addEventListener("install", (event) => {
@@ -69,6 +70,7 @@ self.addEventListener("push", (event) => {
   let tag = "regence-push";
   let url = "./";
   let tab = null;
+  let subtab = null;
   let filter = null;
   let icon = "./icon-notif-v2.png";
   let category = "system";
@@ -81,6 +83,7 @@ self.addEventListener("push", (event) => {
       tag = data.tag || tag;
       url = data.url || url;
       tab = data.tab || null;
+      subtab = data.subtab || null;
       filter = data.filter || null;
       icon = data.icon || icon;
       category =
@@ -95,7 +98,7 @@ self.addEventListener("push", (event) => {
     return;
   }
 
-  const payloadData = { url, tab, filter, category };
+  const payloadData = { url, tab, subtab, filter, category };
 
   event.waitUntil(
     self.registration.showNotification(title, {
@@ -112,18 +115,19 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const targetUrl = buildTargetUrl(data);
+  const deepLinkPayload = {
+    url: targetUrl,
+    tab: data.tab || null,
+    subtab: data.subtab || null,
+    filter: data.filter || null,
+    category: data.category || "system",
+  };
 
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ("focus" in client) {
-          client.postMessage({
-            type: "DEEP_LINK",
-            payload: { ...data, url: targetUrl },
-          });
-          if ("navigate" in client) {
-            client.navigate(targetUrl).catch(() => {});
-          }
+          client.postMessage({ type: "DEEP_LINK", payload: deepLinkPayload });
           return client.focus();
         }
       }
