@@ -236,7 +236,6 @@
       CreditCard: ({ className }) => <SvgIcon className={className}><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></SvgIcon>,
       Gift: ({ className }) => <SvgIcon className={className}><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></SvgIcon>,
       CheckCircle: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></SvgIcon>,
-      XCircle: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></SvgIcon>,
       Clock: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></SvgIcon>,
       Camera: ({ className }) => <SvgIcon className={className}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></SvgIcon>,
       Image: ({ className }) => <SvgIcon className={className}><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></SvgIcon>,
@@ -262,6 +261,7 @@
       Download: ({ className }) => <SvgIcon className={className}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></SvgIcon>,
       Refresh: ({ className }) => <SvgIcon className={className}><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></SvgIcon>,
       UserMinus: ({ className }) => <SvgIcon className={className}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="22" x2="16" y1="11" y2="11"/></SvgIcon>,
+      FileText: ({ className }) => <SvgIcon className={className}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/></SvgIcon>,
     };
 
     const px = (cx, r, a) => cx + r * Math.cos(a);
@@ -375,6 +375,8 @@
       const [csvToDate, setCsvToDate] = useState('');
       const [sanctionDogFilter, setSanctionDogFilter] = useState('all');
       const [sanctionPeriod, setSanctionPeriod] = useState('30d');
+      const [journalPeriod, setJournalPeriod] = useState('30d');
+      const [journalModalOpen, setJournalModalOpen] = useState(false);
       const [taskDogFilter, setTaskDogFilter] = useState('all');
       const [taskStatusFilter, setTaskStatusFilter] = useState('all');
       const [priorityTypeFilter, setPriorityTypeFilter] = useState('all');
@@ -742,7 +744,7 @@
             sb.from('punishment_logs').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }),
             sb.from('important_dates').select('*').eq('goddess_id', gId).order('event_date'),
             sb.from('payments').select('*').eq('goddess_id', gId).order('paid_at', { ascending: false }).order('created_at', { ascending: false }),
-            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(40),
+            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(60),
             sb.from('punishment_presets').select('*').eq('goddess_id', gId).order('created_at').then((res) => (res.error ? { data: [] } : res))
           ]);
 
@@ -936,7 +938,7 @@
         const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
           if (!mounted) return;
           if (event === 'SIGNED_OUT') {
-            setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home'); setLoading(false);
+            setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setJournalModalOpen(false); setActiveTab('home'); setLoading(false);
           } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session) {
             setCurrentUser((prev) => prev || { id: session.user.id, email: session.user.email });
             setLoading(false);
@@ -1090,6 +1092,123 @@
       );
       const dogActionableTasks = visibleTasks.filter((t) => t.status === 'pending' && !isTaskExpiredNextDay(t) && !isTaskPastDeadline(t));
       const dogPendingTasksCount = dogActionableTasks.length;
+
+      const dogJournal = useMemo(() => {
+        const cutoffIso = (() => {
+          if (journalPeriod === 'all') return null;
+          const days = journalPeriod === '7d' ? 7 : 30;
+          const dt = new Date();
+          dt.setDate(dt.getDate() - days);
+          return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        })();
+        const inPeriod = (dateStr) => !cutoffIso || String(dateStr || '') >= cutoffIso;
+
+        const validatedTasks = visibleTasks
+          .filter((t) => t.status === 'validated' && inPeriod(t.date_label))
+          .map((t) => ({
+            id: `task_${t.id}`,
+            date: t.date_label || '',
+            title: t.title_snapshot,
+            frequency: t.frequency_snapshot || '',
+            pointsDelta: Number(t.points_snapshot) || 0,
+          }));
+
+        const spentRewards = visibleRedemptions
+          .filter((r) => inPeriod(r.date_label))
+          .map((r) => ({
+            id: `rew_${r.id}`,
+            date: r.date_label || '',
+            title: r.reward_title,
+            status: r.status,
+            pointsDelta: -(Number(r.cost) || 0),
+          }));
+
+        const deductedNotifications = notifications
+          .filter((n) => n.type === 'points' && inPeriod(n.date_label))
+          .map((n) => {
+            const m = String(n.message || '').match(/retir[ée]\s+(\d+)\s+points/i);
+            const pts = m ? Number(m[1]) : 0;
+            return {
+              id: `notif_${n.id}`,
+              date: n.date_label || '',
+              message: n.message,
+              pointsDelta: pts ? -pts : 0,
+            };
+          });
+
+        const pendingPayments = visiblePayments
+          .filter((p) => p.status === 'pending' && inPeriod(p.paid_at))
+          .sort((a, b) => String(b.paid_at || '').localeCompare(String(a.paid_at || '')));
+
+        const validatedPayments = visiblePayments
+          .filter((p) => p.status === 'validated' && inPeriod(p.paid_at));
+
+        const pointsGained = validatedTasks.reduce((s, x) => s + x.pointsDelta, 0);
+        const pointsSpentRewards = spentRewards.reduce((s, x) => s + Math.abs(x.pointsDelta), 0);
+        const pointsDeductedManual = deductedNotifications.reduce((s, x) => s + Math.abs(x.pointsDelta), 0);
+        const pendingPaymentsTotal = pendingPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+        const validatedPaymentsTotal = validatedPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+
+        return {
+          validatedTasks,
+          spentRewards,
+          deductedNotifications,
+          pendingPayments,
+          validatedPayments,
+          pointsGained,
+          pointsSpentRewards,
+          pointsDeductedManual,
+          pointsLostTotal: pointsSpentRewards + pointsDeductedManual,
+          pendingPaymentsTotal,
+          validatedPaymentsTotal,
+        };
+      }, [visibleTasks, visibleRedemptions, notifications, visiblePayments, journalPeriod]);
+
+      const buildDogReceiptText = () => {
+        const lines = [
+          `REÇU DE TRIBUT & JOURNAL — ${currentUser?.username || 'Chien'}`,
+          `Déesse : ${linkedGoddess?.username || 'Déesse'} • Édité le ${todayIso()}`,
+          `Solde actuel : ${currentUser?.points || 0} pts`,
+          `Points gagnés (tâches validées) : +${dogJournal.pointsGained} pts`,
+          `Points dépensés / retirés : -${dogJournal.pointsLostTotal} pts`,
+          `Tributs validés : ${dogJournal.validatedPaymentsTotal} €`,
+          `Tributs en attente : ${dogJournal.pendingPaymentsTotal} € (${dogJournal.pendingPayments.length})`,
+          '',
+          'Tâches validées :',
+          ...(dogJournal.validatedTasks.length ? dogJournal.validatedTasks.map((t) => `- [${t.date}] ${t.title} (+${t.pointsDelta} pts)`) : ['- Aucune']),
+          '',
+          'Paiements en attente de confirmation :',
+          ...(dogJournal.pendingPayments.length ? dogJournal.pendingPayments.map((p) => `- [${p.paid_at}] ${p.amount} € (${p.method}) — ${p.note || 'Tribut'}`) : ['- Aucun']),
+        ];
+        return lines.join('\n');
+      };
+
+      const handleCopyDogReceipt = () => {
+        navigator.clipboard?.writeText(buildDogReceiptText());
+        showToast('Reçu copié !');
+      };
+
+      const handleExportDogReceiptCsv = () => {
+        const header = ['Type', 'Date', 'Libellé', 'Points', 'Montant (€)', 'Statut'];
+        const rows = [
+          ...dogJournal.validatedTasks.map((t) => ['Tâche validée', t.date, t.title, `+${t.pointsDelta}`, '', 'Validée']),
+          ...dogJournal.spentRewards.map((r) => ['Achat boutique', r.date, r.title, r.pointsDelta, '', r.status]),
+          ...dogJournal.deductedNotifications.map((n) => ['Retrait points', n.date, n.message, n.pointsDelta, '', 'Notifié']),
+          ...dogJournal.pendingPayments.map((p) => ['Tribut', p.paid_at, `${p.method} — ${p.note || 'Tribut'}`, '', Number(p.amount || 0).toFixed(2).replace('.', ','), 'En attente']),
+          ...dogJournal.validatedPayments.map((p) => ['Tribut', p.paid_at, `${p.method} — ${p.note || 'Tribut'}`, '', Number(p.amount || 0).toFixed(2).replace('.', ','), 'Validé']),
+        ];
+        const csvContent = '\uFEFF' + [header, ...rows].map((r) => r.map(csvEscape).join(';')).join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `regence-recu-tribut-${currentUser?.username || 'chien'}-${todayIso()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Reçu CSV téléchargé.');
+      };
 
       const priorityQueue = useMemo(() => {
         if (!isGoddess) return [];
@@ -1371,7 +1490,7 @@
       };
       const handleLogout = async () => {
         await sb.auth.signOut();
-        setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setActiveTab('home');
+        setCurrentUser(null); setPushEnabled(false); setNotifOpen(false); setNotifSettingsOpen(false); setJournalModalOpen(false); setActiveTab('home');
       };
       const handleLinkDog = async (e) => {
         e.preventDefault();
@@ -1434,7 +1553,6 @@
         }
       };
 
-      // RPC 1 : Retrait de points sécurisé côté serveur + repli hors ligne
       const handleDeductPoints = async (dogId, amountRaw, reasonText = '') => {
         const pts = Math.floor(Number(amountRaw));
         const dog = myDogs.find((d) => d.id === dogId);
@@ -1587,7 +1705,6 @@
         }
       };
 
-      // RPC 2 : Validation de preuve idempotente côté serveur + repli hors ligne
       const handleValidateTaskProof = async (inst) => {
         setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
         setTaskBusyMap((p) => ({ ...p, [inst.id]: 'validating' }));
@@ -1620,7 +1737,6 @@
         }
       };
 
-      // RPC 3 : Achat de récompense atomique côté serveur + repli hors ligne
       const handleBuyReward = async (r) => {
         if ((currentUser.points || 0) < r.cost) return showToast('Points insuffisants !');
         const payload = { p_reward_id: r.id };
@@ -1763,16 +1879,116 @@
         { id: 'rewards', label: 'Boutique', icon: Icons.Award },
         { id: 'wheel', label: 'Punitions', icon: Icons.Disc, badge: pendingPunishmentsToValidate.length },
         { id: 'goddess_space', label: 'Déesse', icon: Icons.Crown },
-        { id: 'payments', label: 'Tributs', icon: Icons.CreditCard },
+        { id: 'payments', label: 'Tributs', icon: Icons.CreditCard, badge: pendingPaymentsCount },
       ];
       const nextImportantDate = sortedDates.find((d) => !getOccurrenceInfo(d.event_date, d.recurrence || 'none').isPast);
       const nextDateInfo = nextImportantDate ? getOccurrenceInfo(nextImportantDate.event_date, nextImportantDate.recurrence || 'none') : null;
       const urgentWishlistCount = wishlist.filter((w) => !w.is_fulfilled && w.priority === 'urgent').length;
       const dogValidatedPaymentsTotal = visiblePayments.filter((p) => p.status === 'validated').reduce((acc, p) => acc + Number(p.amount), 0);
 
+      const renderDogJournalSection = () => (
+        <section className="p-4 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-4">
+          <div className="flex items-start justify-between gap-2 flex-wrap">
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.22em] text-[#d4af37] font-bold">Clarté & Rituel</div>
+              <h2 className="font-editorial text-2xl font-bold gold-text flex items-center gap-2">
+                <Icons.FileText className="w-5 h-5 text-[#e7c86b]" />
+                Journal & Reçu de tribut
+              </h2>
+            </div>
+            <select value={journalPeriod} onChange={(e) => setJournalPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b] font-semibold">
+              <option value="7d">7 jours</option>
+              <option value="30d">30 jours</option>
+              <option value="all">Tout</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]">
+              <div className="text-[10px] text-[#9e947f] uppercase">Validées</div>
+              <div className="text-lg font-extrabold text-emerald-400 tabular-nums mt-0.5">{dogJournal.validatedTasks.length}</div>
+            </div>
+            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]">
+              <div className="text-[10px] text-[#9e947f] uppercase">Points +/-</div>
+              <div className="text-sm sm:text-base font-extrabold text-[#e7c86b] tabular-nums mt-1">
+                +{dogJournal.pointsGained} / -{dogJournal.pointsLostTotal}
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518]">
+              <div className="text-[10px] text-[#9e947f] uppercase">Attente €</div>
+              <div className="text-lg font-extrabold text-amber-300 tabular-nums mt-0.5">{dogJournal.pendingPaymentsTotal} €</div>
+            </div>
+          </div>
+
+          {dogJournal.pendingPayments.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-amber-300 flex items-center justify-between">
+                <span>Paiements en attente de confirmation</span>
+                <span className="tabular-nums">{dogJournal.pendingPayments.length}</span>
+              </div>
+              <div className="space-y-1.5">
+                {dogJournal.pendingPayments.map((p) => (
+                  <div key={p.id} className="px-3 py-2.5 rounded-xl bg-[#191409] border border-amber-500/35 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#f7f3e8] tabular-nums">{p.amount} € • {p.method}</div>
+                      <div className="text-[11px] text-[#b8afa0] truncate">{p.note || 'Tribut'} • {p.paid_at}</div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-200 text-[10px] font-bold shrink-0">En attente</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-[#e7c86b]">Tâches validées récentes</div>
+            {dogJournal.validatedTasks.length === 0 ? (
+              <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5">Aucune tâche validée sur cette période.</div>
+            ) : (
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                {dogJournal.validatedTasks.slice(0, 8).map((t) => (
+                  <div key={t.id} className="px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#f7f3e8] truncate">{t.title}</div>
+                      <div className="text-[10px] text-[#9e947f] tabular-nums">{t.date}{t.frequency ? ` • ${t.frequency}` : ''}</div>
+                    </div>
+                    <span className="text-emerald-400 font-extrabold tabular-nums shrink-0">+{t.pointsDelta} pts</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-1 border-t border-[#2c2518]">
+            <button type="button" onClick={handleCopyDogReceipt} className="flex-1 py-2 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b] inline-flex items-center justify-center gap-1.5">
+              <Icons.Copy className="w-3.5 h-3.5" /> Copier le reçu
+            </button>
+            <button type="button" onClick={handleExportDogReceiptCsv} className="flex-1 py-2 px-3 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
+              <Icons.Download className="w-3.5 h-3.5" /> Export CSV
+            </button>
+          </div>
+        </section>
+      );
+
       return (
         <div className="min-h-[100dvh] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#261c08]/45 via-[#070708] to-[#070708] text-[#f5f2eb] pb-24">
           {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-[#111114]/95 border border-[#d4af37] text-xs sm:text-sm font-semibold shadow-2xl text-center max-w-[90vw] backdrop-blur-md text-[#f7e7b4]">{toast}</div>}
+
+          {journalModalOpen && !isGoddess && (
+            <div onClick={() => setJournalModalOpen(false)} className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-3xl bg-[#111114] border border-[#d4af37]/50 p-5 space-y-3 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <div className="font-editorial text-xl font-bold gold-text">Reçu de tribut & journal</div>
+                  <button type="button" onClick={() => setJournalModalOpen(false)} className="p-1 rounded-lg text-[#9e947f] hover:text-[#f7f3e8]"><Icons.X className="w-4 h-4" /></button>
+                </div>
+                <pre className="text-[11px] whitespace-pre-wrap bg-[#070708] border border-[#2c2518] rounded-2xl p-3.5 text-[#e8e1d1] max-h-[60dvh] overflow-y-auto">{buildDogReceiptText()}</pre>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={handleCopyDogReceipt} className="py-2.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b]">Copier</button>
+                  <button type="button" onClick={handleExportDogReceiptCsv} className="py-2.5 rounded-xl gold-btn text-xs font-extrabold">Export CSV</button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {lightboxUrl && (
             <div onClick={() => setLightboxUrl(null)} className="fixed inset-0 z-50 bg-black/92 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1968,9 +2184,10 @@
                   <div className="text-[10px] uppercase tracking-[0.24em] text-[#d4af37] font-bold">Accueil • Salon Chien</div>
                   <h1 className="font-editorial text-3xl font-bold tracking-wide gold-text">Bonjour, {currentUser.username}</h1>
                   <p className="text-xs text-[#b8afa0]">Au service de <span className="text-[#f7f3e8] font-semibold">{linkedGoddess?.username || 'la Déesse'}</span>.</p>
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button type="button" onClick={() => setActiveTab('tasks')} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold">Mes Tâches</button>
                     <button type="button" onClick={() => setActiveTab('payments')} className="px-3.5 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-semibold text-[#e7c86b]">Déclarer un tribut</button>
+                    <button type="button" onClick={() => setJournalModalOpen(true)} className="px-3.5 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-semibold text-[#f7e7b4] inline-flex items-center gap-1.5"><Icons.FileText className="w-3.5 h-3.5 text-[#e7c86b]" />Reçu</button>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -1996,6 +2213,7 @@
                     </div>
                   ))}
                 </section>
+                {renderDogJournalSection()}
                 <div className="grid grid-cols-2 gap-3">
                   <button type="button" onClick={() => { setGoddessSubTab('dates'); setActiveTab('goddess_space'); }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 text-left transition space-y-1">
                     <div className="flex items-center justify-between text-xs text-[#9e947f]"><span className="inline-flex items-center gap-1.5 font-semibold text-[#e7c86b]"><Icons.Calendar className="w-4 h-4" /> Date</span>{nextDateInfo && <span className="px-2 py-0.5 rounded-full bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b] font-bold tabular-nums">{nextDateInfo.days === 0 ? 'J-0' : `J-${nextDateInfo.days}`}</span>}</div>
@@ -2657,6 +2875,7 @@
             {/* COMPTA / PAIEMENTS */}
             {((isGoddess && activeTab === 'accounting') || (!isGoddess && activeTab === 'payments')) && (
               <div className="space-y-6">
+                {!isGoddess && renderDogJournalSection()}
                 {isGoddess && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -2767,55 +2986,53 @@
                       <div className="grid grid-cols-4 gap-2 text-center">
                         <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Validées</div><div className="text-base font-extrabold text-emerald-400 tabular-nums">{sanctionStats.validatedTasks}</div></div>
                         <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Refus/Ratées</div><div className="text-base font-extrabold text-rose-400 tabular-nums">{sanctionStats.failedTasks}</div></div>
-                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Punitions OK</div><div className="text-base font-extrabold text-[#e7c86b] tabular-nums">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
-                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Ratio</div><div className="text-base font-extrabold text-[#f7f3e8] tabular-nums">{sanctionStats.successRate}%</div></div>
+                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Punitions</div><div className="text-base font-extrabold text-[#e7c86b] tabular-nums">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
+                        <div className="p-2.5 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Réussite</div><div className="text-base font-extrabold text-[#f7f3e8] tabular-nums">{sanctionStats.successRate}%</div></div>
                       </div>
-                      {sanctionStats.logsScope.length > 0 && (
-                        <div className="space-y-1.5 pt-1">
-                          {sanctionStats.logsScope.slice(0, 5).map((log) => {
-                            const dog = myDogs.find((u) => u.id === log.dog_id);
-                            return (
-                              <div key={log.id} className="px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                                <span className="truncate"><strong className="text-[#f7f3e8]">{dog?.username || 'Chien'}</strong> • {log.result}</span>
-                                <span className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{log.status === 'validated' ? 'Exécutée' : 'En cours'}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                      <div className="space-y-2 max-h-60 overflow-y-auto">
+                        {sanctionStats.logsScope.length === 0 ? (
+                          <div className="text-xs text-[#9e947f]">Aucune sanction sur cette période.</div>
+                        ) : sanctionStats.logsScope.map((log) => {
+                          const dog = myDogs.find((u) => u.id === log.dog_id);
+                          return (
+                            <div key={log.id} className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
+                              <div><div className="font-bold text-rose-200">{log.result}</div><div className="text-[11px] text-[#9e947f]">{dog?.username || 'Chien'} • {log.reason} • {log.date_label}</div></div>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{log.status === 'validated' ? 'Validée' : 'En cours'}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </section>
                   </>
                 )}
 
-                <div className="space-y-2.5">
-                  <h3 className="text-sm font-bold text-[#9e947f]">Historique</h3>
-                  {visiblePayments.map((p) => {
-                    const dog = myDogs.find((u) => u.id === p.dog_id);
-                    const payerLabel = dog?.username || p.payer_name || 'Autre';
-                    return (
-                      <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
-                        <div><div className="text-sm font-bold tabular-nums">{p.amount} € <span className="text-xs font-normal text-[#9e947f]">• {p.method}</span></div><div className="text-xs text-[#9e947f] tabular-nums">{isGoddess && `${payerLabel} • `}{p.note} • {p.paid_at}</div></div>
-                        <div className="flex items-center gap-1.5">{p.status === 'pending' && isGoddess ? <><button onClick={async () => { await sb.from('payments').update({ status: 'validated' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-emerald-950/70 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await sb.from('payments').update({ status: 'rejected' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-rose-950/70 text-rose-200 text-xs font-bold">Refuser</button></> : <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'pending' ? 'bg-[#1f190c] text-[#e7c86b]' : 'bg-rose-950/70 text-rose-200'}`}>{p.status === 'validated' ? 'Validé' : p.status === 'pending' ? 'En attente' : 'Refusé'}</span>}</div>
+                <div className="space-y-2">{visiblePayments.map((p) => {
+                  const dog = myDogs.find((u) => u.id === p.dog_id);
+                  const payerLabel = dog?.username || p.payer_name || 'Autre';
+                  return (
+                    <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
+                      <div><div className="text-sm font-bold tabular-nums">{p.amount} € • {payerLabel}</div><div className="text-xs text-[#9e947f] tabular-nums">{p.method} • {p.note} • {p.paid_at}</div></div>
+                      <div className="flex items-center gap-1.5">
+                        {isGoddess && p.status === 'pending' ? (<><button onClick={async () => { await sb.from('payments').update({ status: 'validated' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-emerald-950/70 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await sb.from('payments').update({ status: 'rejected' }).eq('id', p.id); loadAllData(false); }} className="px-2.5 py-1 rounded-lg bg-rose-950/70 text-rose-200 text-xs font-bold">Refuser</button></>) : <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : p.status === 'rejected' ? 'bg-rose-950/70 text-rose-200' : 'bg-[#1f190c] text-[#e7c86b]'}`}>{p.status === 'validated' ? 'Validé' : p.status === 'rejected' ? 'Refusé' : 'En attente'}</span>}
+                        {isGoddess && <button onClick={async () => { if (!window.confirm('Supprimer cet enregistrement ?')) return; await sb.from('payments').delete().eq('id', p.id); loadAllData(false); }} className="p-1 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>}
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })}</div>
               </div>
             )}
           </main>
 
-          <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#0b0b0d]/95 border-t border-[#2c2518] backdrop-blur-md ios-safe-bottom">
+          <nav className="fixed bottom-0 inset-x-0 bg-[#0b0b0d]/95 border-t border-[#2c2518] z-30 ios-safe-bottom backdrop-blur-md">
             <div className="max-w-xl mx-auto grid grid-cols-6">
-              {tabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
+              {tabs.map((t) => {
+                const Icon = t.icon;
+                const active = activeTab === t.id;
                 return (
-                  <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`relative py-2.5 px-1 flex flex-col items-center justify-center gap-1 transition ${active ? 'text-[#e7c86b]' : 'text-[#7a7160] hover:text-[#c7bea9]'}`}>
-                    <span className="relative">
-                      <Icon className="w-5 h-5" />
-                      {tab.badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{tab.badge > 9 ? '9+' : tab.badge}</span>}
-                    </span>
-                    <span className="text-[10px] font-semibold leading-none truncate max-w-full">{tab.label}</span>
+                  <button key={t.id} onClick={() => setActiveTab(t.id)} className={`relative py-2.5 flex flex-col items-center gap-0.5 text-[10px] font-semibold transition ${active ? 'text-[#e7c86b]' : 'text-[#8e8574]'}`}>
+                    {active && <span className="absolute top-0 inset-x-3 h-0.5 rounded-full gold-btn" />}
+                    <span className="relative"><Icon className="w-5 h-5" />{t.badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{t.badge > 9 ? '9+' : t.badge}</span>}</span>
+                    <span className="truncate max-w-full px-0.5">{t.label}</span>
                   </button>
                 );
               })}
