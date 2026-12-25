@@ -1,11 +1,9 @@
-const CACHE_NAME = 'regence-cache-v16';
-const VALID_TABS = new Set(['home', 'tasks', 'rewards', 'wheel', 'goddess_space', 'accounting', 'payments']);
-const VALID_SUBTABS = new Set(['payments', 'wishlist', 'dates']);
-
+const CACHE_NAME = 'regence-cache-v17';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
+  './icon-notif-v2.png',
 ];
 
 let notifPrefs = {
@@ -16,28 +14,9 @@ let notifPrefs = {
   points: true,
 };
 
-function normalizeCategory(raw) {
-  const cat = String(raw || '').toLowerCase().trim();
-  if (cat.includes('task') || cat.includes('tâche')) return 'task';
-  if (cat.includes('punish') || cat.includes('roue')) return 'punishment';
-  if (cat.includes('reward') || cat.includes('récompense') || cat.includes('achat')) return 'reward';
-  if (cat.includes('pay') || cat.includes('tribut')) return 'payment';
-  if (cat.includes('point')) return 'points';
-  return 'system';
-}
-
-function buildTargetUrl(data = {}) {
-  const params = new URLSearchParams();
-  if (data.tab && VALID_TABS.has(data.tab)) params.set('tab', data.tab);
-  if (data.subtab && VALID_SUBTABS.has(data.subtab)) params.set('subtab', data.subtab);
-  if (data.filter) params.set('filter', String(data.filter));
-  if ([...params.keys()].length > 0) return `./?${params.toString()}`;
-  return data.url || './';
-}
-
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE).catch(() => {}))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
   );
   self.skipWaiting();
 });
@@ -45,105 +24,126 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((key) => key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      )
     )
   );
   self.clients.claim();
 });
 
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET') return;
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data) return;
+  if (data.type === 'NOTIF_PREFS' && data.prefs && typeof data.prefs === 'object') {
+    notifPrefs = { ...notifPrefs, ...data.prefs };
+  }
+});
 
-  const url = new URL(request.url);
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === 'navigate' || url.pathname.endsWith('.html')) {
+  const isHtmlRequest =
+    event.request.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    url.pathname.endsWith('/index.html');
+
+  if (isHtmlRequest) {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          return res;
+      fetch(event.request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html')))
+        .catch(() => caches.match('./index.html'))
     );
     return;
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const network = fetch(request)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).then((response) => {
+        if (response && response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      });
     })
   );
 });
 
-self.addEventListener('message', (event) => {
-  if (event?.data?.type === 'NOTIF_PREFS' && event.data.prefs) {
-    notifPrefs = { ...notifPrefs, ...event.data.prefs };
-  }
-});
-
 self.addEventListener('push', (event) => {
   let payload = {};
-  try {
-    payload = event.data ? event.data.json() : {};
-  } catch {
-    payload = { title: 'Régence', body: event.data ? event.data.text() : '' };
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch (_) {
+      payload = { body: event.data.text() };
+    }
   }
 
-  const category = normalizeCategory(payload.category || payload.type);
-  if (category !== 'system' && notifPrefs[category] === false) return;
+  const category = payload.category || 'system';
+  if (category !== 'system' && notifPrefs[category] === false) {
+    return;
+  }
 
   const title = payload.title || 'Régence';
-  const targetUrl = buildTargetUrl(payload);
-  const options = {
-    body: payload.body || '',
-    icon: './icon-192.png',
-    badge: './icon-192.png',
-    tag: payload.tag || `regence-${category}`,
-    renotify: true,
-    data: {
-      url: targetUrl,
-      tab: payload.tab || null,
-      subtab: payload.subtab || null,
-      filter: payload.filter || null,
-    },
+  const body = payload.body || 'Nouvelle notification.';
+  const data = {
+    url: payload.url || './',
+    tab: payload.tab || null,
+    subtab: payload.subtab || null,
+    filter: payload.filter || null,
+    category,
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: payload.icon || './icon-notif-v2.png',
+      badge: payload.badge || './icon-notif-v2.png',
+      tag: payload.tag || 'regence-notif',
+      renotify: true,
+      data,
+    })
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const data = event.notification.data || {};
-  const targetUrl = new URL(data.url || './', self.location.origin).href;
+  const info = event.notification.data || {};
+  const params = new URLSearchParams();
+  if (info.tab) params.set('tab', info.tab);
+  if (info.subtab) params.set('subtab', info.subtab);
+  if (info.filter) params.set('filter', info.filter);
+  const targetUrl = params.toString() ? `./?${params.toString()}` : (info.url || './');
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
-      for (const client of clientsList) {
-        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
           client.postMessage({
             type: 'DEEP_LINK',
             payload: {
-              tab: data.tab || null,
-              subtab: data.subtab || null,
-              filter: data.filter || null,
+              tab: info.tab || null,
+              subtab: info.subtab || null,
+              filter: info.filter || null,
             },
           });
           return client.focus();
         }
       }
-      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
     })
   );
 });
