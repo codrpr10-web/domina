@@ -69,6 +69,25 @@
     const OFFLINE_QUEUE_KEY = 'regence_offline_queue_v1';
     const DAILY_SYNC_KEY = 'regence_daily_sync_v1';
     const NOTIF_SENT_KEY = 'regence_notif_dedup_v1';
+    const BOOT_CACHE_KEY = 'regence_boot_cache_v1';
+
+    const loadBootCache = (userId) => {
+      if (!userId) return null;
+      try {
+        const raw = JSON.parse(localStorage.getItem(BOOT_CACHE_KEY) || 'null');
+        if (!raw || raw.userId !== userId) return null;
+        return raw;
+      } catch {
+        return null;
+      }
+    };
+
+    const saveBootCache = (userId, data) => {
+      if (!userId) return;
+      try {
+        localStorage.setItem(BOOT_CACHE_KEY, JSON.stringify({ userId, savedAt: Date.now(), ...data }));
+      } catch (_) {}
+    };
 
     const VALID_TABS = new Set(['home', 'tasks', 'rewards', 'wheel', 'goddess_space', 'accounting', 'payments']);
     const VALID_SUBTABS = new Set(['payments', 'wishlist', 'dates']);
@@ -1005,20 +1024,55 @@
           const gId = isG ? prof.id : prof.linked_goddess_id;
           if (!gId) { setLoading(false); return; }
 
-          const [pRes, lRes, wRes, tRes, tiRes, rRes, rdRes, whRes, psRes, plRes, dRes, payRes, nRes, prRes] = await Promise.all([
+          const cachedBoot = loadBootCache(prof.id);
+          if (cachedBoot) {
+            if (Array.isArray(cachedBoot.myDogs)) setMyDogs(cachedBoot.myDogs);
+            if (cachedBoot.linkedGoddess) setLinkedGoddess(cachedBoot.linkedGoddess);
+            if (Array.isArray(cachedBoot.taskInstances)) setTaskInstances(cachedBoot.taskInstances);
+            if (Array.isArray(cachedBoot.payments)) setPayments(cachedBoot.payments);
+            if (Array.isArray(cachedBoot.notifications)) setNotifications(cachedBoot.notifications);
+            setLoading(false);
+          }
+
+          // Phase 1 : données critiques (affichage immédiat)
+          const [pRes, tiRes, payRes, nRes] = await Promise.all([
             sb.from('profiles').select('id, username, role, linked_goddess_id, invite_code, points'),
+            sb.from('task_instances').select('*').eq('goddess_id', gId).order('date_label', { ascending: false }).order('created_at', { ascending: false }).limit(200),
+            sb.from('payments').select('*').eq('goddess_id', gId).order('paid_at', { ascending: false }).order('created_at', { ascending: false }).limit(200),
+            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(50)
+          ]);
+
+          const p1Profiles = pRes.data || [];
+          const p1Dogs = p1Profiles.filter((u) => u.role === 'dog' && u.linked_goddess_id === gId);
+          const p1Goddess = p1Profiles.find((u) => u.id === gId) || null;
+          const p1Instances = tiRes.data || [];
+          const p1Payments = Array.isArray(payRes.data) ? payRes.data : [];
+          const p1Notifs = nRes.data || [];
+          setLinkedGoddess(p1Goddess);
+          setMyDogs(p1Dogs);
+          setTaskInstances(p1Instances);
+          setPayments(p1Payments);
+          setNotifications(p1Notifs);
+          saveBootCache(prof.id, {
+            myDogs: p1Dogs,
+            linkedGoddess: p1Goddess,
+            taskInstances: p1Instances.slice(0, 80),
+            payments: p1Payments.slice(0, 80),
+            notifications: p1Notifs.slice(0, 30)
+          });
+          setLoading(false);
+
+          // Phase 2 : données secondaires en arrière-plan
+          const [lRes, wRes, tRes, rRes, rdRes, whRes, psRes, plRes, dRes, prRes] = await Promise.all([
             sb.from('payment_links').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('wishlist_items').select('*').eq('goddess_id', gId).order('created_at'),
             sb.from('task_templates').select('*').eq('goddess_id', gId).order('created_at'),
-            sb.from('task_instances').select('*').eq('goddess_id', gId).order('date_label', { ascending: false }).order('created_at', { ascending: false }).limit(200),
             sb.from('rewards').select('*').eq('goddess_id', gId).order('cost'),
             sb.from('reward_redemptions').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }).limit(200),
             sb.from('punishment_wheels').select('*').eq('goddess_id', gId).order('created_at'),
             isG ? sb.from('pending_wheel_spins').select('*').eq('goddess_id', gId).order('created_at') : Promise.resolve({ data: [] }),
             sb.from('punishment_logs').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }).limit(200),
             sb.from('important_dates').select('*').eq('goddess_id', gId).order('event_date'),
-            sb.from('payments').select('*').eq('goddess_id', gId).order('paid_at', { ascending: false }).order('created_at', { ascending: false }).limit(200),
-            sb.from('notifications').select('*').eq('target_user_id', prof.id).order('created_at', { ascending: false }).limit(50),
             sb.from('punishment_presets').select('*').eq('goddess_id', gId).order('created_at').then((res) => (res.error ? { data: [] } : res))
           ]);
 
