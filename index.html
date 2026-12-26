@@ -415,7 +415,7 @@
       X: ({ className }) => <SvgIcon className={className}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></SvgIcon>,
       XCircle: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></SvgIcon>,
       HelpCircle: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></SvgIcon>,
-      Settings: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></SvgIcon>,
+      Settings: ({ className }) => <SvgIcon className={className}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></SvgIcon>,
       Download: ({ className }) => <SvgIcon className={className}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></SvgIcon>,
       Refresh: ({ className }) => <SvgIcon className={className}><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></SvgIcon>,
       UserMinus: ({ className }) => <SvgIcon className={className}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="22" x2="16" y1="11" y2="11"/></SvgIcon>,
@@ -552,6 +552,7 @@
         points_reward: 10,
         require_proof: false,
       });
+      const [randomProofUploading, setRandomProofUploading] = useState(null);
       const [nowMs, setNowMs] = useState(() => Date.now());
       const [historyOpen, setHistoryOpen] = useState({
         goddessTasks: false,
@@ -795,7 +796,7 @@
         }
 
         showToast('Ordre surprise enregistré.');
-        setRandomRuleForm((prev) => ({ ...prev, title: '', description: '' }));
+        setRandomRuleForm((prev) => ({ ...prev, title: '', description: '', require_proof: false }));
         await loadAllData(false);
       };
 
@@ -869,15 +870,62 @@
         }
       };
 
-      const handleCompleteRandomInstance = async (inst) => {
+      const handleSubmitRandomTask = async (inst, file = null) => {
         if (!sb || !inst) return;
-        const ok = await runSb(
-          sb.from('random_task_instances').update({ status: 'submitted', completed_at: new Date().toISOString() }).eq('id', inst.id),
-          'Ordre surprise envoyé pour validation !'
-        );
-        if (!ok) return;
-        notify(inst.goddess_id, `${currentUser.username} a complété l’ordre surprise "${inst.title}".`, 'task', `rnd-sub-${inst.id}`).catch(() => {});
-        await loadAllData(false);
+        if (inst.require_proof && !file) {
+          showToast('Une preuve photo est obligatoire.');
+          return;
+        }
+
+        setRandomProofUploading(inst.id);
+        try {
+          let proofPath = null;
+
+          if (file) {
+            const compressed = await compressImageToBlob(file, 800);
+            const ext = (file.name?.split('.').pop() || 'jpg').toLowerCase();
+            proofPath = `${inst.dog_id}/random-${inst.id}-${Date.now()}.${ext}`;
+
+            const { error: uploadErr } = await sb.storage
+              .from('proofs')
+              .upload(proofPath, compressed, { contentType: 'image/jpeg', upsert: true });
+
+            if (uploadErr) throw uploadErr;
+          }
+
+          const { error: updErr } = await sb
+            .from('random_task_instances')
+            .update({
+              status: 'submitted',
+              proof_url: proofPath,
+              completed_at: new Date().toISOString(),
+            })
+            .eq('id', inst.id);
+
+          if (updErr) throw updErr;
+
+          showToast(proofPath ? 'Preuve envoyée ! En attente de validation.' : 'Ordre surprise envoyé pour validation !');
+          notify(inst.goddess_id, `${currentUser.username} a soumis l’ordre surprise "${inst.title}".`, 'task', `rnd-sub-${inst.id}`).catch(() => {});
+          await loadAllData(false);
+        } catch (err) {
+          showToast(err?.message || 'Erreur lors de l’envoi de la preuve.');
+        } finally {
+          setRandomProofUploading(null);
+        }
+      };
+
+      const handleOpenRandomProof = async (proofValue) => {
+        if (!sb || !proofValue) return;
+        if (String(proofValue).startsWith('http')) {
+          setLightboxUrl(proofValue);
+          return;
+        }
+        const url = await getSignedProofUrl(proofValue);
+        if (url) {
+          setLightboxUrl(url);
+        } else {
+          showToast('Impossible d’ouvrir la preuve.');
+        }
       };
 
       const handleValidateRandomInstance = async (inst, decision = 'validated') => {
@@ -2728,6 +2776,7 @@
           <div className="space-y-2.5">
             {activeRandomInstancesForDog.map((inst) => {
               const expired = new Date(inst.expires_at).getTime() <= nowMs;
+              const isUploading = randomProofUploading === inst.id;
               return (
                 <div key={inst.id} className="p-4 rounded-2xl bg-gradient-to-r from-[#281907] via-[#17120a] to-[#111114] border border-[#e7c86b]/70 space-y-2.5 shadow-[0_0_24px_rgba(212,175,55,0.16)]">
                   <div className="flex items-start justify-between gap-2">
@@ -2743,12 +2792,40 @@
                       {inst.status === 'submitted' ? 'Envoyé' : expired ? 'Expiré' : formatCountdown(inst.expires_at, nowMs)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#3d321c]">
-                    <span className="text-[11px] text-[#e7c86b] font-semibold tabular-nums">+{inst.points_reward || 0} pts</span>
+                  <div className="flex flex-col gap-2 pt-1.5 border-t border-[#3d321c]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#e7c86b] font-semibold tabular-nums">+{inst.points_reward || 0} pts</span>
+                      {inst.require_proof && <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b] font-bold">Preuve photo requise</span>}
+                    </div>
                     {inst.status === 'active' && !expired && (
-                      <button type="button" onClick={() => handleCompleteRandomInstance(inst)} className="px-3.5 py-1.5 rounded-xl gold-btn text-xs font-extrabold">
-                        Terminé
-                      </button>
+                      <div className="flex flex-col gap-2">
+                        <label className={`w-full py-2 px-3 rounded-xl border border-[#d4af37]/50 bg-[#1f190c] text-[#f3e1a6] text-xs font-bold text-center flex items-center justify-center gap-1.5 ${isUploading ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
+                          <Icons.Camera className="w-4 h-4 text-[#e7c86b]" />
+                          <span>{isUploading ? 'Envoi en cours...' : inst.require_proof ? 'Envoyer la preuve (obligatoire)' : 'Joindre une preuve photo'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            disabled={isUploading}
+                            className="sr-only"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) handleSubmitRandomTask(inst, file);
+                            }}
+                          />
+                        </label>
+                        {!inst.require_proof && (
+                          <button
+                            type="button"
+                            disabled={isUploading}
+                            onClick={() => handleSubmitRandomTask(inst, null)}
+                            className="w-full py-2 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
+                          >
+                            Terminé sans preuve
+                          </button>
+                        )}
+                      </div>
                     )}
                     {inst.status === 'submitted' && (
                       <span className="text-[11px] text-amber-300 font-semibold">En attente de validation</span>
@@ -3214,6 +3291,15 @@
                         <div><label className="text-[10px] text-[#9e947f]">Fin</label><input type="time" value={randomRuleForm.window_end} onChange={(e) => setRandomRuleForm((p) => ({ ...p, window_end: e.target.value }))} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs" /></div>
                         <div><label className="text-[10px] text-[#9e947f]">Points</label><input type="number" min="0" value={randomRuleForm.points_reward} onChange={(e) => setRandomRuleForm((p) => ({ ...p, points_reward: e.target.value }))} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs" /></div>
                       </div>
+                      <label className="flex items-center gap-2 text-xs text-[#c7bea9] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(randomRuleForm.require_proof)}
+                          onChange={(e) => setRandomRuleForm((p) => ({ ...p, require_proof: e.target.checked }))}
+                          className="w-4 h-4 accent-[#d4af37]"
+                        />
+                        <span>Preuve photo obligatoire</span>
+                      </label>
                       <button type="submit" disabled={myDogs.length === 0} className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-40">Ajouter l’ordre surprise</button>
                     </form>
 
@@ -3224,7 +3310,7 @@
                           return (
                             <div key={rule.id} className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="text-xs font-bold text-[#f7f3e8] truncate">{rule.title}</div>
+                                <div className="text-xs font-bold text-[#f7f3e8] truncate">{rule.title} {rule.require_proof && <span className="text-[10px] text-[#e7c86b]">• Photo</span>}</div>
                                 <div className="text-[11px] text-[#e7c86b] tabular-nums">{dog?.username || 'Chien'} • {rule.window_start}-{rule.window_end} • {rule.duration_minutes} min • +{rule.points_reward} pts</div>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
@@ -3239,22 +3325,32 @@
 
                     {pendingRandomForGoddess.length > 0 && (
                       <div className="space-y-2 pt-2 border-t border-[#2c2518]">
-                        <div className="text-[11px] font-bold text-[#e7c86b]">Ordres surprises en cours / à trancher</div>
+                        <div className="text-[11px] font-bold text-[#e7c86b]">Instances actives / soumises / expirées</div>
                         {pendingRandomForGoddess.map((inst) => {
                           const dog = myDogs.find((d) => d.id === inst.dog_id);
                           return (
-                            <div key={inst.id} className="p-3 rounded-xl bg-[#070708] border border-[#3d321c] space-y-2">
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="font-bold text-[#f7f3e8] truncate">{inst.title} ({dog?.username || 'Chien'})</span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1f190c] text-[#e7c86b] font-bold tabular-nums">
-                                  {inst.status === 'active' ? formatCountdown(inst.expires_at, nowMs) : inst.status === 'submitted' ? 'À valider' : 'Expiré'}
-                                </span>
-                              </div>
-                              {(inst.status === 'submitted' || inst.status === 'expired') && (
-                                <div className="grid grid-cols-2 gap-2">
-                                  <button type="button" onClick={() => handleValidateRandomInstance(inst, 'validated')} className="py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-[11px] font-bold">Valider</button>
-                                  <button type="button" onClick={() => handleValidateRandomInstance(inst, 'refused')} className="py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-[11px] font-bold">Refuser</button>
+                            <div key={inst.id} className="p-3 rounded-xl bg-[#161209] border border-[#3d321c] space-y-2 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-bold text-[#f7f3e8] truncate">{inst.title}</div>
+                                  <div className="text-[11px] text-[#c7bea9]">{dog?.username || 'Chien'} • {inst.status} • {inst.status === 'active' ? formatCountdown(inst.expires_at, nowMs) : (inst.points_reward ? `+${inst.points_reward} pts` : '')}</div>
                                 </div>
+                                {inst.status === 'submitted' && (
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" onClick={() => handleValidateRandomInstance(inst, 'validated')} className="px-2.5 py-1 rounded-lg bg-emerald-950/80 border border-emerald-700/50 text-emerald-300 text-[10px] font-bold">Valider</button>
+                                    <button type="button" onClick={() => handleValidateRandomInstance(inst, 'rejected')} className="px-2.5 py-1 rounded-lg bg-rose-950/80 border border-rose-700/50 text-rose-200 text-[10px] font-bold">Refuser</button>
+                                  </div>
+                                )}
+                              </div>
+                              {inst.proof_url && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRandomProof(inst.proof_url)}
+                                  className="inline-flex items-center gap-1.5 text-[11px] text-[#e7c86b] font-semibold underline"
+                                >
+                                  <Icons.Eye className="w-3.5 h-3.5" />
+                                  <span>Voir la preuve envoyée</span>
+                                </button>
                               )}
                             </div>
                           );
@@ -3264,50 +3360,55 @@
                   </section>
 
                   <form onSubmit={handleCreateTask} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                    <div className="font-editorial font-bold text-xl">Créer une tâche</div>
+                    <h2 className="font-editorial font-bold text-xl">Créer une tâche</h2>
                     <input type="text" required placeholder="Ex: Photo à genoux avant 18h" value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" />
-                    <input type="text" placeholder="Description..." value={newTask.description} onChange={(e) => setNewTask({ ...newTask, description: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" />
-                    <select value={newTask.frequency} onChange={(e) => setNewTask({ ...newTask, frequency: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-xs font-semibold text-[#e7c86b]">
-                      <option value="once">Une seule fois</option><option value="daily">Tous les jours</option><option value="weekly">Jours de la semaine choisis</option><option value="interval">Tous les X jours</option><option value="monthly">Une fois par mois</option>
-                    </select>
-                    {newTask.frequency === 'weekly' && <div className="grid grid-cols-7 gap-1.5">{DAYS_OF_WEEK.map((d) => <button key={d.id} type="button" onClick={() => setNewTask((p) => ({ ...p, daysOfWeek: p.daysOfWeek.includes(d.id) ? p.daysOfWeek.filter((x) => x !== d.id) : [...p.daysOfWeek, d.id] }))} className={`py-2 rounded-lg text-[11px] font-bold border ${newTask.daysOfWeek.includes(d.id) ? 'gold-btn border-[#e7c86b]' : 'bg-[#070708] border-[#2c2518] text-[#9e947f]'}`}>{d.label}</button>)}</div>}
-                    {newTask.frequency === 'interval' && <div className="flex items-center gap-2 text-xs text-[#c7bea9]"><span>Répéter tous les</span><input type="number" min="2" max="90" value={newTask.intervalDays} onChange={(e) => setNewTask({ ...newTask, intervalDays: e.target.value })} className="w-20 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-center font-bold" /><span>jours</span></div>}
-                    {newTask.frequency === 'monthly' && <div className="flex items-center gap-2 text-xs text-[#c7bea9]"><span>Le</span><input type="number" min="1" max="28" value={newTask.dayOfMonth} onChange={(e) => setNewTask({ ...newTask, dayOfMonth: e.target.value })} className="w-20 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-center font-bold" /><span>de chaque mois</span></div>}
+                    <textarea rows="2" placeholder="Description..." value={newTask.description} onChange={(e) => setNewTask({ ...newTask, description: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm" />
                     <div className="grid grid-cols-2 gap-2">
-                      <div><label className="text-[11px] text-[#9e947f]">Heure limite</label><input type="time" value={newTask.deadlineTime} onChange={(e) => setNewTask({ ...newTask, deadlineTime: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs" /></div>
-                      <div><label className="text-[11px] text-[#9e947f]">Points</label><input type="number" min="1" value={newTask.pointsReward} onChange={(e) => setNewTask({ ...newTask, pointsReward: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs" /></div>
+                      <div><label className="text-[11px] text-[#9e947f]">Fréquence</label><select value={newTask.frequency} onChange={(e) => setNewTask({ ...newTask, frequency: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"><option value="once">Une seule fois</option><option value="daily">Tous les jours</option><option value="weekly">Jours de la semaine</option><option value="interval">Tous les X jours</option><option value="monthly">Mensuelle</option></select></div>
+                      <div><label className="text-[11px] text-[#9e947f]">Attribution</label><div className="flex flex-wrap gap-1.5 pt-1"><button type="button" onClick={toggleSelectAllDogs} className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${allDogsSelected ? 'gold-btn border-[#d4af37]' : 'bg-[#070708] border-[#2c2518] text-[#9e947f]'}`}>Tous</button>{myDogs.map((d) => { const selected = !allDogsSelected && newTask.assignedDogIds.includes(d.id); return <button key={d.id} type="button" onClick={() => toggleDogSelection(d.id)} className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${selected ? 'bg-[#1f190c] border-[#d4af37] text-[#e7c86b]' : 'bg-[#070708] border-[#2c2518] text-[#9e947f]'}`}>{d.username}</button>; })}</div></div>
                     </div>
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] text-[#9e947f]">Chien(s) concerné(s)</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button type="button" onClick={toggleSelectAllDogs} className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${allDogsSelected ? 'gold-btn border-[#e7c86b]' : 'bg-[#070708] border-[#2c2518] text-[#c7bea9]'}`}>Tous</button>
-                        {myDogs.map((d) => {
-                          const selected = newTask.assignedDogIds.includes(d.id);
-                          return <button key={d.id} type="button" onClick={() => toggleDogSelection(d.id)} className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${selected ? 'bg-[#1f190c] border-[#d4af37] text-[#e7c86b]' : 'bg-[#070708] border-[#2c2518] text-[#9e947f]'}`}>{d.username}</button>;
-                        })}
-                      </div>
+                    {newTask.frequency === 'weekly' && <div className="flex flex-wrap gap-1.5">{DAYS_OF_WEEK.map((d) => <button type="button" key={d.id} onClick={() => setNewTask((p) => ({ ...p, daysOfWeek: p.daysOfWeek.includes(d.id) ? p.daysOfWeek.filter((x) => x !== d.id) : [...p.daysOfWeek, d.id] }))} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${newTask.daysOfWeek.includes(d.id) ? 'gold-btn' : 'bg-[#070708] text-[#9e947f]'}`}>{d.label}</button>)}</div>}
+                    {newTask.frequency === 'interval' && <div className="flex items-center gap-2 text-xs text-[#c7bea9]"><span>Tous les</span><input type="number" min="1" max="60" value={newTask.intervalDays} onChange={(e) => setNewTask({ ...newTask, intervalDays: e.target.value })} className="w-20 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm text-center" /><span>jours</span></div>}
+                    {newTask.frequency === 'monthly' && <div className="flex items-center gap-2 text-xs text-[#c7bea9]"><span>Chaque mois le</span><input type="number" min="1" max="28" value={newTask.dayOfMonth} onChange={(e) => setNewTask({ ...newTask, dayOfMonth: e.target.value })} className="w-20 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm text-center" /></div>}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className="text-[11px] text-[#9e947f]">Heure limite</label><input type="time" required value={newTask.deadlineTime} onChange={(e) => setNewTask({ ...newTask, deadlineTime: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /></div>
+                      <div><label className="text-[11px] text-[#9e947f]">Points</label><input type="number" required min="1" value={newTask.pointsReward} onChange={(e) => setNewTask({ ...newTask, pointsReward: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /></div>
                     </div>
-                    <button type="submit" disabled={myDogs.length === 0} className="w-full py-2.5 rounded-xl gold-btn font-extrabold text-sm disabled:opacity-40">Créer la tâche</button>
+                    <button type="submit" disabled={myDogs.length === 0} className="w-full py-3 rounded-xl gold-btn font-extrabold text-sm disabled:opacity-40">Ajouter la tâche</button>
                   </form>
 
-                  <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                    <SectionHeader icon={Icons.Clock} iconClass="text-[#e5c158]" title="Suivi des tâches" count={filteredGoddessTasks.length} />
-                    <div className="grid grid-cols-2 gap-2">
-                      <select value={taskDogFilter} onChange={(e) => setTaskDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">
-                        <option value="all">Tous les chiens</option>
-                        {myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}
-                      </select>
-                      <select value={taskStatusFilter} onChange={(e) => setTaskStatusFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs text-[#e7c86b] font-semibold">
-                        <option value="all">Tous statuts ({baseGoddessTasks.length})</option>
-                        <option value="todo">À faire ({baseGoddessTasks.filter((t) => t.status === 'pending' && !isTaskPastDeadline(t) && !isTaskExpiredNextDay(t)).length})</option>
-                        <option value="submitted">Preuves à valider ({baseGoddessTasks.filter((t) => t.status === 'submitted').length})</option>
-                        <option value="missed">Hors délai / Manquées ({baseGoddessTasks.filter((t) => isMissedChoicePending(t) || isTaskOverdueInvalid(t)).length})</option>
-                        <option value="validated">Validées ({baseGoddessTasks.filter((t) => t.status === 'validated').length})</option>
-                      </select>
+                  <section className="space-y-2.5">
+                    <h2 className="font-editorial font-bold text-xl">Règles actives ({taskTemplates.length})</h2>
+                    {taskTemplates.map((tpl) => {
+                      const assignedLabel = tpl.assigned_dog_id ? myDogs.find((d) => d.id === tpl.assigned_dog_id)?.username : (Array.isArray(tpl.assigned_dog_ids) && tpl.assigned_dog_ids.length > 0 ? tpl.assigned_dog_ids.map((id) => myDogs.find((d) => d.id === id)?.username).filter(Boolean).join(', ') : 'Tous les chiens');
+                      return (
+                        <div key={tpl.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-start justify-between gap-3">
+                          <div><div className="font-bold text-sm">{tpl.title}</div><div className="text-xs text-[#e7c86b] flex flex-wrap gap-2 mt-1 tabular-nums"><span>{formatFrequency(tpl)}</span><span>• Avant {tpl.deadline_time}</span><span>• +{tpl.points_reward} pts</span><span>• {assignedLabel}</span></div></div>
+                          <button type="button" onClick={() => handleDeleteTaskTemplate(tpl)} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
+                        </div>
+                      );
+                    })}
+                  </section>
+
+                  <section className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h2 className="font-editorial font-bold text-xl">Suivi & Preuves ({filteredGoddessTasks.length})</h2>
+                      <select value={taskDogFilter} onChange={(e) => setTaskDogFilter(e.target.value)} className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-1.5 text-xs"><option value="all">Tous les chiens</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select>
                     </div>
-                    <div className="space-y-2.5">
-                      {filteredGoddessTasks.length === 0 ? <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-2xl p-4 text-center">Aucune tâche sur ce filtre.</div> : filteredGoddessTasks.map((inst) => renderGoddessTaskCard(inst, false))}
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      {[
+                        { id: 'all', label: 'Toutes', count: baseGoddessTasks.length },
+                        { id: 'todo', label: 'À faire', count: baseGoddessTasks.filter((i) => i.status === 'pending' && !isTaskPastDeadline(i) && !isTaskExpiredNextDay(i)).length },
+                        { id: 'submitted', label: 'Preuves', count: baseGoddessTasks.filter((i) => i.status === 'submitted').length },
+                        { id: 'missed', label: 'Hors délai', count: baseGoddessTasks.filter((i) => isMissedChoicePending(i) || isTaskOverdueInvalid(i)).length },
+                        { id: 'validated', label: 'Validées', count: baseGoddessTasks.filter((i) => i.status === 'validated').length },
+                      ].map((f) => (
+                        <button key={f.id} type="button" onClick={() => setTaskStatusFilter(f.id)} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition tabular-nums ${taskStatusFilter === f.id ? 'gold-btn border-[#d4af37]' : 'bg-[#111114] border-[#2c2518] text-[#9e947f] hover:text-[#f5f2eb]'}`}>{f.label} ({f.count})</button>
+                      ))}
                     </div>
+                    {filteredGoddessTasks.length === 0 ? (
+                      <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center">Aucune tâche sur ce filtre.</div>
+                    ) : filteredGoddessTasks.map((inst) => renderGoddessTaskCard(inst, false))}
                   </section>
 
                   <CollapsibleHistory
@@ -3317,33 +3418,17 @@
                     onToggle={() => toggleHistory('goddessTasks')}
                   >
                     {historyGoddessTasks.length === 0 ? (
-                      <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-2xl p-4 text-center">Aucune tâche dans l’historique.</div>
-                    ) : (
-                      historyGoddessTasks.map((inst) => renderGoddessTaskCard(inst, true))
-                    )}
+                      <div className="text-xs text-[#9e947f]">Aucune tâche dans l’historique.</div>
+                    ) : historyGoddessTasks.map((inst) => renderGoddessTaskCard(inst, true))}
                   </CollapsibleHistory>
-
-                  <section className="space-y-2">
-                    <div className="text-xs font-semibold text-[#9e947f]">Règles configurées ({taskTemplates.length})</div>
-                    {taskTemplates.map((tpl) => (
-                      <div key={tpl.id} className="p-3 rounded-xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                        <div><div className="font-bold">{tpl.title}</div><div className="text-[#e7c86b]">{formatFrequency(tpl)} • Avant {tpl.deadline_time} • {tpl.points_reward} pts</div></div>
-                        <button onClick={() => handleDeleteTaskTemplate(tpl)} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
-                      </div>
-                    ))}
-                  </section>
                 </div>
               )}
 
               {/* TÂCHES CHIEN */}
               {!isGoddess && activeTab === 'tasks' && (
-                <div className="space-y-5">
-                  <SectionHeader icon={Icons.Clock} title="Mes Tâches" count={activeDogTasks.length} />
-                  {activeDogTasks.length === 0 ? (
-                    <div className="p-6 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-center text-sm text-[#9e947f]">Aucune tâche à afficher.</div>
-                  ) : (
-                    activeDogTasks.map((inst) => renderDogTaskCard(inst, false))
-                  )}
+                <div className="space-y-4">
+                  <SectionHeader icon={Icons.Clock} iconClass="text-[#e5c158]" title="Tâches en cours" count={activeDogTasks.length} />
+                  {activeDogTasks.length === 0 ? <div className="p-6 rounded-2xl bg-[#111114] border border-[#2c2518] text-center text-sm text-[#9e947f]">Aucune tâche active pour le moment.</div> : activeDogTasks.map((inst) => renderDogTaskCard(inst, false))}
                   <CollapsibleHistory
                     title="Historique des tâches"
                     count={historyDogTasks.length}
@@ -3351,53 +3436,45 @@
                     onToggle={() => toggleHistory('dogTasks')}
                   >
                     {historyDogTasks.length === 0 ? (
-                      <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-2xl p-4 text-center">Aucune tâche dans l’historique.</div>
-                    ) : (
-                      historyDogTasks.map((inst) => renderDogTaskCard(inst, true))
-                    )}
+                      <div className="text-xs text-[#9e947f]">Aucune tâche dans l’historique.</div>
+                    ) : historyDogTasks.map((inst) => renderDogTaskCard(inst, true))}
                   </CollapsibleHistory>
                 </div>
               )}
 
-              {/* RÉCOMPENSES */}
+              {/* RÉCOMPENSES / BOUTIQUE */}
               {activeTab === 'rewards' && (
                 <div className="space-y-6">
-                  {isGoddess ? (
-                    <form onSubmit={async (e) => { e.preventDefault(); await runSb(sb.from('rewards').insert({ goddess_id: goddessId, title: newReward.title, cost: Number(newReward.cost) || 100, description: newReward.description }), 'Récompense ajoutée !'); setNewReward({ title: '', cost: 100, description: '' }); loadAllData(false); }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
-                      <div className="font-editorial font-bold text-xl">Ajouter une récompense</div>
-                      <input type="text" required placeholder="Titre" value={newReward.title} onChange={(e) => setNewReward({ ...newReward, title: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                      <div className="grid grid-cols-3 gap-2">
-                        <input type="number" required min="1" value={newReward.cost} onChange={(e) => setNewReward({ ...newReward, cost: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                        <input type="text" placeholder="Description" value={newReward.description} onChange={(e) => setNewReward({ ...newReward, description: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                      </div>
-                      <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold">Ajouter</button>
+                  {!isGoddess && <div className="p-4 rounded-2xl bg-[#161209] border border-[#d4af37]/50 flex items-center justify-between"><span className="text-sm font-semibold text-[#e7c86b]">Votre solde</span><span className="text-2xl font-extrabold text-[#f0d475] tabular-nums">{currentUser.points || 0} pts</span></div>}
+                  {isGoddess && (
+                    <form onSubmit={async (e) => { e.preventDefault(); const ok = await runSb(sb.from('rewards').insert({ goddess_id: goddessId, title: newReward.title, cost: Number(newReward.cost), description: newReward.description }), 'Récompense ajoutée.'); if (ok) { setNewReward({ title: '', cost: 100, description: '' }); loadAllData(false); } }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                      <h2 className="font-editorial font-bold text-xl">Ajouter une récompense</h2>
+                      <input type="text" required placeholder="Titre" value={newReward.title} onChange={(e) => setNewReward({ ...newReward, title: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" />
+                      <div className="grid grid-cols-2 gap-2"><input type="number" required min="1" value={newReward.cost} onChange={(e) => setNewReward({ ...newReward, cost: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" /><input type="text" placeholder="Description" value={newReward.description} onChange={(e) => setNewReward({ ...newReward, description: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" /></div>
+                      <button type="submit" className="w-full py-3 rounded-xl gold-btn font-extrabold text-sm">Publier</button>
                     </form>
-                  ) : (
-                    <div className="p-4 rounded-2xl bg-gradient-to-r from-[#1f1809] to-[#111114] border border-[#d4af37]/45 flex items-center justify-between">
-                      <div><div className="text-xs text-[#c7bea9]">Mon solde</div><div className="text-2xl font-extrabold gold-text tabular-nums">{currentUser.points || 0} points</div></div>
-                      <Icons.Award className="w-8 h-8 text-[#e7c86b]" />
-                    </div>
                   )}
-                  <section className="grid grid-cols-1 gap-3">
-                    {rewards.map((r) => (
-                      <div key={r.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
-                        <div><div className="font-bold text-sm">{r.title}</div><div className="text-xs text-[#b8afa0] mt-0.5">{r.description}</div><div className="text-xs font-extrabold text-[#e7c86b] mt-1 tabular-nums">{r.cost} pts</div></div>
-                        {isGoddess ? <button onClick={async () => { await sb.from('rewards').delete().eq('id', r.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button> : <button disabled={(currentUser.points || 0) < r.cost} onClick={() => handleBuyReward(r)} className="px-4 py-2 rounded-xl gold-btn disabled:opacity-30 text-xs font-extrabold">Acheter</button>}
+                  <section className="space-y-2.5">
+                    <h2 className="font-editorial font-bold text-xl">{isGoddess ? 'Catalogue' : 'Boutique'}</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{rewards.map((r) => (
+                      <div key={r.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex flex-col justify-between gap-3">
+                        <div><div className="font-bold text-sm">{r.title}</div><p className="text-xs text-[#9e947f] mt-1">{r.description}</p></div>
+                        <div className="flex items-center justify-between pt-2 border-t border-[#2c2518]">
+                          <span className="font-extrabold text-sm text-[#e7c86b] tabular-nums">{r.cost} pts</span>
+                          {isGoddess ? <button onClick={async () => { await runSb(sb.from('rewards').delete().eq('id', r.id)); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button> : <button disabled={(currentUser.points || 0) < r.cost} onClick={() => handleBuyReward(r)} className="px-3.5 py-1.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-30">Acheter</button>}
+                        </div>
                       </div>
-                    ))}
+                    ))}</div>
                   </section>
                   {pendingRedemptions.length > 0 && (
                     <section className="space-y-2.5">
-                      <SectionHeader icon={Icons.Gift} iconClass="text-[#e5c158]" title="Achats en attente" count={pendingRedemptions.length} />
-                      {pendingRedemptions.map((rd) => {
-                        const dog = myDogs.find((u) => u.id === rd.dog_id);
-                        return (
-                          <div key={rd.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                            <div><div className="font-bold">{rd.reward_title} {isGoddess && dog && <span className="text-[#e7c86b]">({dog.username})</span>}</div><div className="text-[#9e947f] tabular-nums">{rd.date_label} • {rd.cost} pts</div></div>
-                            {isGoddess ? <button onClick={async () => { const ok = await runSb(sb.from('reward_redemptions').update({ status: 'delivered' }).eq('id', rd.id), 'Récompense validée !'); if (!ok) return; notify(rd.dog_id, `Récompense effectuée : ${rd.reward_title}`, 'reward').catch((e) => console.warn('NOTIFY_REW_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold">Valider</button> : <span className="px-2.5 py-1 rounded-full font-semibold bg-[#1f190c] text-[#e7c86b]">En attente</span>}
-                          </div>
-                        );
-                      })}
+                      <h2 className="font-editorial font-bold text-xl">Achats en attente ({pendingRedemptions.length})</h2>
+                      {pendingRedemptions.map((rd) => (
+                        <div key={rd.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
+                          <div><div className="text-sm font-bold">{rd.reward_title}</div><div className="text-xs text-[#9e947f]">{isGoddess ? `${myDogs.find((u) => u.id === rd.dog_id)?.username} • ` : ''}{rd.cost} pts • {rd.date_label}</div></div>
+                          {isGoddess ? <button onClick={async () => { const ok = await runSb(sb.from('reward_redemptions').update({ status: 'delivered' }).eq('id', rd.id), 'Récompense validée !'); if (!ok) return; notify(rd.dog_id, `Récompense effectuée : ${rd.reward_title}`, 'reward', `rew-val-${rd.id}`).catch((e) => console.warn('NOTIFY_REW_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button> : <span className="text-xs px-2.5 py-1 rounded-full bg-[#1f190c] text-[#e7c86b] font-semibold">En attente</span>}
+                        </div>
+                      ))}
                     </section>
                   )}
                   <CollapsibleHistory
@@ -3405,19 +3482,15 @@
                     count={historyRedemptions.length}
                     open={isGoddess ? historyOpen.goddessRedemptions : historyOpen.dogRedemptions}
                     onToggle={() => toggleHistory(isGoddess ? 'goddessRedemptions' : 'dogRedemptions')}
-                    badgeClass="text-emerald-300"
                   >
                     {historyRedemptions.length === 0 ? (
-                      <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-xl p-3 text-center">Aucun achat archivé.</div>
-                    ) : historyRedemptions.map((rd) => {
-                      const dog = myDogs.find((u) => u.id === rd.dog_id);
-                      return (
-                        <div key={rd.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                          <div><div className="font-bold">{rd.reward_title} {isGoddess && dog && <span className="text-[#e7c86b]">({dog.username})</span>}</div><div className="text-[#9e947f] tabular-nums">{rd.date_label} • {rd.cost} pts</div></div>
-                          <span className="px-2.5 py-1 rounded-full font-semibold bg-emerald-950/70 text-emerald-300">Validée</span>
-                        </div>
-                      );
-                    })}
+                      <div className="text-xs text-[#9e947f]">Aucun achat effectué.</div>
+                    ) : historyRedemptions.map((rd) => (
+                      <div key={rd.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2">
+                        <div><div className="text-sm font-bold">{rd.reward_title}</div><div className="text-xs text-[#9e947f]">{isGoddess ? `${myDogs.find((u) => u.id === rd.dog_id)?.username} • ` : ''}{rd.cost} pts • {rd.date_label}</div></div>
+                        <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-950/70 text-emerald-300 font-semibold">Effectuée</span>
+                      </div>
+                    ))}
                   </CollapsibleHistory>
                 </div>
               )}
@@ -3427,349 +3500,272 @@
                 <div className="space-y-6">
                   {isGoddess ? (
                     <>
-                      <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="font-editorial font-bold text-xl">Tableau de bord Sanctions</div>
-                          <div className="flex items-center gap-1.5">
-                            <select value={sanctionDogFilter} onChange={(e) => setSanctionDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs"><option value="all">Tous</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select>
-                            <select value={sanctionPeriod} onChange={(e) => setSanctionPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b] font-semibold"><option value="7d">7j</option><option value="30d">30j</option><option value="all">Tout</option></select>
+                      <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="font-editorial font-bold text-2xl">Roue des Punitions</h2>
+                          <div className="flex flex-wrap gap-2">
+                            <select value={activeWheel?.id || ''} onChange={(e) => selectWheel(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-1.5 text-xs">{wheels.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
+                            <select value={effectiveWheelDogId} onChange={(e) => setWheelTargetDogId(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-1.5 text-xs">{myDogs.map((d) => <option key={d.id} value={d.id}>Pour : {d.username}</option>)}</select>
                           </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-2 text-center">
-                          <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Réussite</div><div className="text-xl font-extrabold text-emerald-400 tabular-nums mt-0.5">{sanctionStats.successRate}%</div></div>
-                          <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Échecs</div><div className="text-xl font-extrabold text-rose-400 tabular-nums mt-0.5">{sanctionStats.failedTasks}</div></div>
-                          <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f] uppercase">Exécutées</div><div className="text-xl font-extrabold text-[#e7c86b] tabular-nums mt-0.5">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
-                        </div>
+                        {pendingSpins.length > 0 && <div className="p-3 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-xs text-[#f3e1a6]">Tirage en attente pour <strong>{myDogs.find((u) => u.id === pendingSpins[0].dog_id)?.username}</strong> : {pendingSpins[0].reason}</div>}
+                        <PunishmentWheelSpinner wheel={activeWheel} onResult={handleGoddessWheelResult} disabled={myDogs.length === 0} />
                       </section>
-
                       <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                        <div className="font-editorial font-bold text-xl">Punitions prédéfinies</div>
+                        <h3 className="font-editorial font-bold text-xl">Punitions prédéfinies (raccourcis)</h3>
                         <form onSubmit={handleAddPreset} className="flex gap-2">
-                          <input type="text" required placeholder="Ex: Tribut 20€, Silence 24h..." value={newPresetLabel} onChange={(e) => setNewPresetLabel(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                          <input type="text" required placeholder="Ex: Tribut 20€ ou -25 pts..." value={newPresetLabel} onChange={(e) => setNewPresetLabel(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm" />
                           <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0">Ajouter</button>
                         </form>
-                        {punishmentPresets.length === 0 ? <div className="text-xs text-[#9e947f]">Aucun raccourci enregistré.</div> : (
-                          <div className="flex flex-wrap gap-1.5">{punishmentPresets.map((pr) => <div key={pr.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#070708] border border-[#3d321c] text-xs font-semibold text-[#e7c86b]"><span>{pr.label}</span><button type="button" onClick={async () => { await sb.from('punishment_presets').delete().eq('id', pr.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-3 h-3" /></button></div>)}</div>
-                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {punishmentPresets.length === 0 ? <div className="text-xs text-[#9e947f]">Aucun modèle enregistré.</div> : punishmentPresets.map((pr) => (
+                            <span key={pr.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#070708] border border-[#3d321c] text-xs font-semibold text-[#e7c86b]">
+                              {pr.label}
+                              <button type="button" onClick={async () => { await runSb(sb.from('punishment_presets').delete().eq('id', pr.id)); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.X className="w-3.5 h-3.5" /></button>
+                            </span>
+                          ))}
+                        </div>
                       </section>
-
-                      <section className="p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-4">
-                        <div className="text-center"><div className="font-editorial font-bold text-2xl gold-text">Roue de la Déesse</div><p className="text-xs text-[#9e947f]">Choisissez le chien ciblé puis lancez la roue.</p></div>
-                        {pendingSpins.length > 0 && <div className="p-3 rounded-xl bg-[#1c160a] border border-[#d4af37]/50 text-xs text-[#f3e1a6]"><strong className="text-[#e7c86b]">Tirage en attente :</strong> {pendingSpins[0].reason}</div>}
-                        {myDogs.length > 0 && <select value={effectiveWheelDogId} onChange={(e) => setWheelTargetDogId(e.target.value)} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs font-semibold">{myDogs.map((d) => <option key={d.id} value={d.id}>Cibler : {d.username}</option>)}</select>}
-                        {activeWheel && <PunishmentWheelSpinner wheel={activeWheel} onResult={handleGoddessWheelResult} disabled={myDogs.length === 0} buttonLabel="Lancer la roue" />}
-                      </section>
-
                       <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                        <div className="font-editorial font-bold text-xl">Gérer les roues</div>
-                        <form onSubmit={async (e) => { e.preventDefault(); const name = newWheelName.trim(); if (!name) return; const { data: created, error } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name, is_default: false, segments: [{ id: Date.now() + 'a', label: 'Option 1', color: '#0d0d10' }, { id: Date.now() + 'b', label: 'Option 2', color: '#d4af37' }] }).select().single(); if (error) return showToast('Erreur : ' + error.message); setNewWheelName(''); if (created) selectWheel(created.id); showToast(`Roue "${name}" créée !`); loadAllData(false, undefined, created?.id || null); }} className="flex gap-2">
-                          <input type="text" required placeholder="Nom nouvelle roue" value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                          <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold">Créer</button>
+                        <h3 className="font-editorial font-bold text-xl">Segments de la roue</h3>
+                        <form onSubmit={async (e) => { e.preventDefault(); if (!activeWheel) return; const segs = [...(activeWheel.segments || []), { id: 's_' + Date.now(), label: newSegment.label.trim(), color: newSegment.color }]; const ok = await runSb(sb.from('punishment_wheels').update({ segments: segs }).eq('id', activeWheel.id), 'Segment ajouté.'); if (ok) { setNewSegment({ label: '', color: '#d4af37' }); loadAllData(false, undefined, activeWheel.id); } }} className="flex gap-2">
+                          <input type="text" required placeholder="Nouvelle punition..." value={newSegment.label} onChange={(e) => setNewSegment({ ...newSegment, label: e.target.value })} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm" />
+                          <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold">Ajouter</button>
                         </form>
-                        <div className="flex flex-wrap gap-2">{wheels.map((w) => <button key={w.id} onClick={() => selectWheel(w.id)} className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${activeWheel?.id === w.id ? 'gold-btn border-[#e7c86b]' : 'bg-[#070708] border-[#2c2518] text-[#9e947f]'}`}>{w.name} {w.is_default ? '• Active' : ''}</button>)}</div>
-                        {activeWheel && (
-                          <div className="pt-3 border-t border-[#2c2518] space-y-3">
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <div className="text-xs font-bold">{activeWheel.name}</div>
-                              <div className="flex items-center gap-2">
-                                {!activeWheel.is_default && <button onClick={async () => { await sb.from('punishment_wheels').update({ is_default: false }).eq('goddess_id', goddessId); await sb.from('punishment_wheels').update({ is_default: true }).eq('id', activeWheel.id); showToast('Roue activée !'); loadAllData(false, undefined, activeWheel.id); }} className="text-[11px] px-2.5 py-1 rounded-lg bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] font-semibold">Définir active</button>}
-                                {wheels.length > 1 && <button onClick={async () => { if (!window.confirm(`Supprimer la roue "${activeWheel.name}" ?`)) return; const remaining = wheels.filter((w) => w.id !== activeWheel.id); const { error } = await sb.from('punishment_wheels').delete().eq('id', activeWheel.id); if (error) return showToast('Erreur : ' + error.message); if (activeWheel.is_default && remaining[0]) await sb.from('punishment_wheels').update({ is_default: true }).eq('id', remaining[0].id); showToast('Roue supprimée.'); loadAllData(false, undefined, remaining[0]?.id || null); }} className="text-[11px] px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 font-semibold flex items-center gap-1"><Icons.Trash className="w-3 h-3" />Supprimer</button>}
-                              </div>
-                            </div>
-                            <form onSubmit={async (e) => { e.preventDefault(); const segs = [...(activeWheel.segments || []), { id: Date.now().toString(), label: newSegment.label, color: NOIR_OR_PALETTE[(activeWheel.segments || []).length % NOIR_OR_PALETTE.length] }]; await runSb(sb.from('punishment_wheels').update({ segments: segs }).eq('id', activeWheel.id), 'Segment ajouté.'); setNewSegment({ label: '', color: '#d4af37' }); loadAllData(false, undefined, activeWheel.id); }} className="flex gap-2">
-                              <input type="text" required placeholder="Ex: Tribut 25€" value={newSegment.label} onChange={(e) => setNewSegment({ ...newSegment, label: e.target.value })} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                              <button type="submit" className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold">Ajouter</button>
-                            </form>
-                            <div className="space-y-1.5">{(activeWheel.segments || []).map((seg) => <div key={seg.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] text-xs"><div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full border border-[#d4af37]" style={{ background: seg.color }} /><span>{seg.label}</span></div><button onClick={async () => { const segs = activeWheel.segments.filter((s) => s.id !== seg.id); await sb.from('punishment_wheels').update({ segments: segs }).eq('id', activeWheel.id); loadAllData(false, undefined, activeWheel.id); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-3.5 h-3.5" /></button></div>)}</div>
-                          </div>
-                        )}
+                        <div className="flex flex-wrap gap-2">{(activeWheel?.segments || []).map((seg) => <span key={seg.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#070708] border border-[#3d321c] text-[#e7c86b]">{seg.label}<button onClick={async () => { const segs = (activeWheel.segments || []).filter((s) => s.id !== seg.id); const ok = await runSb(sb.from('punishment_wheels').update({ segments: segs }).eq('id', activeWheel.id)); if (ok) loadAllData(false, undefined, activeWheel.id); }}><Icons.X className="w-3.5 h-3.5" /></button></span>)}</div>
+                        <form onSubmit={async (e) => { e.preventDefault(); const { data: created, error } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name: newWheelName.trim(), is_default: false, segments: [{ id: 'a', label: 'Tribut 15€', color: '#0d0d10' }, { id: 'b', label: 'Excuse écrite', color: '#d4af37' }] }).select().single(); if (error) return showToast('Erreur : ' + error.message); setNewWheelName(''); showToast('Nouvelle roue créée !'); loadAllData(false, undefined, created?.id); }} className="flex gap-2 pt-2 border-t border-[#2c2518]">
+                          <input type="text" required placeholder="Nom nouvelle roue..." value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm" />
+                          <button type="submit" className="px-4 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b]">Créer roue</button>
+                        </form>
                       </section>
                     </>
                   ) : (
-                    <section className="p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 text-center">
-                      <Icons.Shield className="w-9 h-9 text-[#e7c86b] mx-auto" />
-                      <div className="font-editorial font-bold text-2xl gold-text">Mes Punitions</div>
-                      <p className="text-xs text-[#9e947f]">La roue est lancée uniquement par votre Déesse. Vos punitions actives apparaissent ci-dessous.</p>
+                    <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3 text-center">
+                      <Icons.Shield className="w-8 h-8 text-[#e7c86b] mx-auto" />
+                      <h2 className="font-editorial text-2xl font-bold">Espace Punitions</h2>
+                      <p className="text-xs text-[#9e947f]">Seule votre Déesse peut lancer la roue des punitions. Lorsqu'une punition vous est attribuée, elle apparaît ci-dessous.</p>
+                    </section>
+                  )}
+
+                  {isGoddess && (
+                    <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h3 className="font-editorial font-bold text-xl">Bilan sanctions & discipline</h3>
+                        <div className="flex gap-1.5">
+                          <select value={sanctionDogFilter} onChange={(e) => setSanctionDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs"><option value="all">Tous</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}</select>
+                          <select value={sanctionPeriod} onChange={(e) => setSanctionPeriod(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b] font-semibold"><option value="7d">7 j</option><option value="30d">30 j</option><option value="all">Tout</option></select>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                        <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Taux réussite</div><div className="text-lg font-extrabold text-emerald-400 tabular-nums">{sanctionStats.successRate}%</div></div>
+                        <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Validées</div><div className="text-lg font-extrabold text-[#f7f3e8] tabular-nums">{sanctionStats.validatedTasks}</div></div>
+                        <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Échecs</div><div className="text-lg font-extrabold text-rose-400 tabular-nums">{sanctionStats.failedTasks}</div></div>
+                        <div className="p-3 rounded-xl bg-[#070708] border border-[#2c2518]"><div className="text-[10px] text-[#9e947f]">Sanctions faites</div><div className="text-lg font-extrabold text-[#e7c86b] tabular-nums">{sanctionStats.executedPunishments}/{sanctionStats.totalPunishments}</div></div>
+                      </div>
                     </section>
                   )}
 
                   <section className="space-y-2.5">
-                    <SectionHeader icon={Icons.Shield} iconClass="text-rose-400" title={isGoddess ? 'Punitions à valider' : 'Punitions en cours'} count={pendingPunishmentsToValidate.length} />
-                    {pendingPunishmentsToValidate.length === 0 ? <div className="text-xs text-[#9e947f] bg-[#111114] border border-[#2c2518] rounded-2xl p-4 text-center">Aucune punition active.</div> : pendingPunishmentsToValidate.map((l) => {
-                      const dog = myDogs.find((u) => u.id === l.dog_id);
-                      return (
-                        <div key={l.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                          <div><div className="font-bold text-[#f3e1a6]">{l.result}</div><div className="text-[#9e947f]">{isGoddess ? `${dog?.username} • ` : ''}{l.reason} • {l.date_label}</div></div>
-                          <div className="shrink-0">
-                            {l.status === 'pending' && !isGoddess && <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'dog_done' }).eq('id', l.id), 'Déclaré comme effectué.'); if (!ok) return; notify(goddessId, `${currentUser.username} a déclaré avoir effectué : "${l.result}".`, 'punishment').catch((e) => console.warn('NOTIFY_PUN_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-lg bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] font-bold">J'ai effectué</button>}
-                            {l.status === 'dog_done' && !isGoddess && <span className="px-2.5 py-1 rounded-full bg-[#1f190c] text-[#e7c86b] font-semibold">En attente</span>}
-                            {isGoddess && <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'validated' }).eq('id', l.id), 'Punition validée !'); if (!ok) return; notify(l.dog_id, `Punition "${l.result}" validée par la Déesse.`, 'punishment').catch((e) => console.warn('NOTIFY_PUN_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold">Valider</button>}
-                          </div>
-                        </div>
-                      );
-                    })}
+                    <h3 className="font-editorial font-bold text-xl">Punitions en cours ({pendingPunishmentsToValidate.length})</h3>
+                    {pendingPunishmentsToValidate.length === 0 ? <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center">Aucune punition en attente.</div> : pendingPunishmentsToValidate.map((log) => (
+                      <div key={log.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+                        <div><div className="font-bold text-sm text-[#f7f3e8]">{log.result}</div><div className="text-xs text-[#9e947f]">{isGoddess ? `${myDogs.find((u) => u.id === log.dog_id)?.username} • ` : ''}{log.reason} • {log.date_label}</div></div>
+                        {isGoddess ? <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'validated' }).eq('id', log.id), 'Punition validée !'); if (!ok) return; notify(log.dog_id, `Punition "${log.result}" validée par la Déesse.`, 'punishment', `pun-val-${log.id}`).catch((e) => console.warn('NOTIFY_PUN_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold shrink-0">Valider</button> : log.status === 'pending' ? <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'dog_done' }).eq('id', log.id), 'Signalé à la Déesse !'); if (!ok) return; notify(goddessId, `${currentUser.username} déclare avoir effectué : ${log.result}`, 'punishment', `pun-done-${log.id}`).catch((e) => console.warn('NOTIFY_PUNDONE_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-xl gold-btn text-xs font-extrabold shrink-0">Punition effectuée</button> : <span className="text-xs px-2.5 py-1 rounded-full bg-[#1f190c] text-[#e7c86b] font-semibold shrink-0">À valider</span>}
+                      </div>
+                    ))}
                   </section>
 
-                  <CollapsibleHistory
-                    title="Historique des punitions"
-                    count={visiblePunishments.filter((l) => l.status === 'validated').length}
-                    open={historyOpen.goddessPunishments}
-                    onToggle={() => toggleHistory('goddessPunishments')}
-                    badgeClass="text-emerald-300"
-                  >
-                    {visiblePunishments.filter((l) => l.status === 'validated').length === 0 ? (
-                      <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-xl p-3 text-center">Aucune punition validée.</div>
-                    ) : visiblePunishments.filter((l) => l.status === 'validated').map((l) => {
-                      const dog = myDogs.find((u) => u.id === l.dog_id);
-                      return (
-                        <div key={l.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                          <div><div className="font-bold text-[#f3e1a6]">{l.result}</div><div className="text-[#9e947f]">{isGoddess ? `${dog?.username} • ` : ''}{l.reason} • {l.date_label}</div></div>
-                          <span className="px-2.5 py-1 rounded-full bg-emerald-950/70 text-emerald-300 font-semibold shrink-0">Validée</span>
+                  {isGoddess && (
+                    <CollapsibleHistory
+                      title="Historique des punitions"
+                      count={punishmentLogs.filter((l) => l.status === 'validated').length}
+                      open={historyOpen.goddessPunishments}
+                      onToggle={() => toggleHistory('goddessPunishments')}
+                    >
+                      {punishmentLogs.filter((l) => l.status === 'validated').length === 0 ? (
+                        <div className="text-xs text-[#9e947f]">Aucune punition validée.</div>
+                      ) : punishmentLogs.filter((l) => l.status === 'validated').map((log) => (
+                        <div key={log.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-3">
+                          <div><div className="font-bold text-sm text-[#f7f3e8]">{log.result}</div><div className="text-xs text-[#9e947f]">{myDogs.find((u) => u.id === log.dog_id)?.username} • {log.reason} • {log.date_label}</div></div>
+                          <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-950/70 text-emerald-300 font-semibold shrink-0">Validée</span>
                         </div>
-                      );
-                    })}
-                  </CollapsibleHistory>
+                      ))}
+                    </CollapsibleHistory>
+                  )}
                 </div>
               )}
 
               {/* ESPACE DÉESSE */}
               {activeTab === 'goddess_space' && (
-                <div className="space-y-5">
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111114] border border-[#2c2518]">
-                    {[{ id: 'payments', label: 'Paiements', icon: Icons.CreditCard }, { id: 'wishlist', label: 'Wishlist', icon: Icons.Gift }, { id: 'dates', label: 'Dates', icon: Icons.Calendar }].map((st) => {
-                      const Icon = st.icon;
-                      return <button key={st.id} type="button" onClick={() => setGoddessSubTab(st.id)} className={`py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${goddessSubTab === st.id ? 'gold-btn' : 'text-[#9e947f] hover:text-[#f5f2eb]'}`}><Icon className="w-3.5 h-3.5" /><span>{st.label}</span></button>;
-                    })}
+                <div className="space-y-6">
+                  <div className="flex gap-2 p-1 rounded-2xl bg-[#111114] border border-[#2c2518]">
+                    {[{ id: 'payments', label: 'Paiements' }, { id: 'wishlist', label: 'Wishlist' }, { id: 'dates', label: 'Dates' }].map((st) => <button key={st.id} onClick={() => setGoddessSubTab(st.id)} className={`flex-1 py-2 rounded-xl text-xs font-bold transition ${goddessSubTab === st.id ? 'gold-btn' : 'text-[#9e947f]'}`}>{st.label}</button>)}
                   </div>
                   {goddessSubTab === 'payments' && (
                     <section className="space-y-3">
-                      <SectionHeader icon={Icons.CreditCard} title="Liens de paiement" count={paymentLinks.length} />
                       {isGoddess && (
-                        <form onSubmit={async (e) => { e.preventDefault(); await runSb(sb.from('payment_links').insert({ goddess_id: goddessId, platform: newLink.platform, url: normalizeUrl(newLink.url) }), 'Lien ajouté.'); setNewLink({ platform: '', url: '' }); loadAllData(false); }} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] grid grid-cols-5 gap-2">
-                          <input type="text" required placeholder="Plateforme" value={newLink.platform} onChange={(e) => setNewLink({ ...newLink, platform: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                          <input type="text" required placeholder="Lien https://..." value={newLink.url} onChange={(e) => setNewLink({ ...newLink, url: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                          <button type="submit" className="gold-btn rounded-xl text-xs font-extrabold">+</button>
+                        <form onSubmit={async (e) => { e.preventDefault(); const ok = await runSb(sb.from('payment_links').insert({ goddess_id: goddessId, platform: newLink.platform, url: normalizeUrl(newLink.url) }), 'Lien ajouté.'); if (ok) { setNewLink({ platform: '', url: '' }); loadAllData(false); } }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
+                          <h2 className="font-editorial font-bold text-xl">Ajouter un lien</h2>
+                          <div className="grid grid-cols-2 gap-2"><input type="text" required placeholder="Plateforme" value={newLink.platform} onChange={(e) => setNewLink({ ...newLink, platform: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /><input type="text" required placeholder="URL" value={newLink.url} onChange={(e) => setNewLink({ ...newLink, url: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /></div>
+                          <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Ajouter</button>
                         </form>
                       )}
-                      {paymentLinks.length === 0 ? <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] text-xs text-[#9e947f] text-center">Aucun lien configuré.</div> : (
-                        <div className="space-y-2">{paymentLinks.map((l) => (
-                          <div key={l.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
-                            <a href={l.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 font-semibold text-sm text-[#e7c86b] hover:underline truncate"><Icons.ExternalLink className="w-4 h-4 shrink-0" /><span>{l.platform}</span></a>
-                            {isGoddess && <button onClick={async () => { await sb.from('payment_links').delete().eq('id', l.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>}
-                          </div>
-                        ))}</div>
-                      )}
+                      {paymentLinks.map((l) => (
+                        <div key={l.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between">
+                          <div><div className="font-bold text-sm">{l.platform}</div><div className="text-xs text-[#9e947f] truncate max-w-[220px]">{l.url}</div></div>
+                          <div className="flex items-center gap-2"><a href={normalizeUrl(l.url)} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-xl gold-btn text-xs font-extrabold flex items-center gap-1">Ouvrir <Icons.ExternalLink className="w-3.5 h-3.5" /></a>{isGoddess && <button onClick={async () => { await runSb(sb.from('payment_links').delete().eq('id', l.id)); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>}</div>
+                        </div>
+                      ))}
                     </section>
                   )}
                   {goddessSubTab === 'wishlist' && (
                     <section className="space-y-3">
-                      <SectionHeader icon={Icons.Gift} title="Wishlist de la Déesse" count={wishlist.length} />
-                      {isGoddess && (
-                        <form onSubmit={async (e) => { e.preventDefault(); await runSb(sb.from('wishlist_items').insert({ goddess_id: goddessId, title: newWish.title, price: Number(newWish.price) || 0, url: normalizeUrl(newWish.url), priority: newWish.priority }), 'Envie ajoutée !'); setNewWish({ title: '', price: '', url: '', priority: 'normal' }); loadAllData(false); }} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2">
-                          <div className="grid grid-cols-3 gap-2">
-                            <input type="text" required placeholder="Article" value={newWish.title} onChange={(e) => setNewWish({ ...newWish, title: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                            <input type="number" required placeholder="€" value={newWish.price} onChange={(e) => setNewWish({ ...newWish, price: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                          </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            <input type="text" placeholder="Lien (optionnel)" value={newWish.url} onChange={(e) => setNewWish({ ...newWish, url: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                            <select value={newWish.priority} onChange={(e) => setNewWish({ ...newWish, priority: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs font-semibold text-[#e7c86b]">
-                              <option value="urgent">Prioritaire</option><option value="normal">Normal</option><option value="high">Peu important</option>
-                            </select>
-                          </div>
-                          <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Ajouter à la wishlist</button>
-                        </form>
-                      )}
-                      {wishlist.length === 0 ? <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] text-xs text-[#9e947f] text-center">Aucune envie ajoutée.</div> : (
-                        <div className="space-y-2">{wishlist.map((w) => (
-                          <div key={w.id} className={`p-3.5 rounded-2xl bg-[#111114] border ${w.is_fulfilled ? 'border-[#2c2518] opacity-60' : w.priority === 'urgent' ? 'border-[#d4af37]' : w.priority === 'normal' ? 'border-[#d4af37]/35' : 'border-[#2c2518]'} flex items-center justify-between gap-2`}>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap"><span className={`font-semibold text-sm ${w.is_fulfilled ? 'line-through text-[#9e947f]' : ''}`}>{w.title}</span>{renderPriorityBadge(w)}</div>
-                              <div className="text-xs text-[#9e947f] flex items-center gap-2 mt-0.5 tabular-nums"><span className="text-[#e7c86b] font-bold">{w.price} €</span>{w.url && <a href={w.url} target="_blank" rel="noreferrer" className="text-[#e7c86b] underline">Voir</a>}</div>
-                            </div>
-                            {isGoddess && (
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button onClick={async () => { await sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-[#18181d] border border-[#3d321c] text-[11px] font-semibold text-[#e7c86b]">{w.is_fulfilled ? 'Rétablir' : 'Offert'}</button>
-                                <button onClick={async () => { await sb.from('wishlist_items').delete().eq('id', w.id); loadAllData(false); }} className="p-1.5 text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
-                              </div>
-                            )}
-                          </div>
-                        ))}</div>
-                      )}
+                      <form onSubmit={async (e) => { e.preventDefault(); const ok = await runSb(sb.from('wishlist_items').insert({ goddess_id: goddessId, title: newWish.title, price: newWish.price ? Number(newWish.price) : null, url: normalizeUrl(newWish.url), priority: newWish.priority, added_by: safeAddedBy }), 'Envie ajoutée.'); if (ok) { setNewWish({ title: '', price: '', url: '', priority: 'normal' }); loadAllData(false); } }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
+                        <h2 className="font-editorial font-bold text-xl">Ajouter une envie</h2>
+                        <input type="text" required placeholder="Cadeau / souhait" value={newWish.title} onChange={(e) => setNewWish({ ...newWish, title: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm" />
+                        <div className="grid grid-cols-3 gap-2"><input type="number" placeholder="Prix €" value={newWish.price} onChange={(e) => setNewWish({ ...newWish, price: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /><input type="text" placeholder="Lien" value={newWish.url} onChange={(e) => setNewWish({ ...newWish, url: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /><select value={newWish.priority} onChange={(e) => setNewWish({ ...newWish, priority: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs"><option value="urgent">Prioritaire</option><option value="normal">Normal</option><option value="low">Peu important</option></select></div>
+                        <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Ajouter à la wishlist</button>
+                      </form>
+                      {wishlist.map((w) => (
+                        <div key={w.id} className={`p-4 rounded-2xl bg-[#111114] border flex items-center justify-between gap-3 ${w.is_fulfilled ? 'border-[#2c2518] opacity-60' : 'border-[#3d321c]'}`}>
+                          <div><div className="flex items-center gap-2 flex-wrap"><span className={`font-bold text-sm ${w.is_fulfilled ? 'line-through text-[#9e947f]' : ''}`}>{w.title}</span>{renderPriorityBadge(w)}</div><div className="text-xs text-[#9e947f] mt-0.5 tabular-nums">{w.price ? `${w.price} € • ` : ''}Ajouté par {w.added_by === 'goddess' ? 'Déesse' : 'Chien'}</div></div>
+                          <div className="flex items-center gap-2">{w.url && <a href={normalizeUrl(w.url)} target="_blank" rel="noreferrer" className="p-2 rounded-lg bg-[#070708] text-[#e7c86b]"><Icons.ExternalLink className="w-4 h-4" /></a>}{isGoddess && <><button onClick={async () => { await runSb(sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id)); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#e7c86b]">{w.is_fulfilled ? 'Réactiver' : 'Offert'}</button><button onClick={async () => { await runSb(sb.from('wishlist_items').delete().eq('id', w.id)); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button></>}</div>
+                        </div>
+                      ))}
                     </section>
                   )}
                   {goddessSubTab === 'dates' && (
                     <section className="space-y-3">
-                      <SectionHeader icon={Icons.Calendar} title="Dates importantes" count={sortedDates.length} />
                       {isGoddess && (
                         <form onSubmit={handleCreateImportantDate} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
-                          <input type="text" required placeholder="Ex: Anniversaire, Loyer, Tribut mensuel..." value={newDate.title} onChange={(e) => setNewDate({ ...newDate, title: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                          <div className="grid grid-cols-2 gap-2">
-                            <input type="date" required value={newDate.date} onChange={(e) => setNewDate({ ...newDate, date: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                            <select value={newDate.recurrence} onChange={(e) => setNewDate({ ...newDate, recurrence: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs font-semibold text-[#e7c86b]"><option value="none">Ponctuelle</option><option value="monthly">Tous les mois</option><option value="yearly">Tous les ans</option></select>
+                          <h2 className="font-editorial font-bold text-xl">Ajouter une date</h2>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input type="text" required placeholder="Événement" value={newDate.title} onChange={(e) => setNewDate({ ...newDate, title: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
+                            <input type="date" required value={newDate.date} onChange={(e) => setNewDate({ ...newDate, date: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
+                            <select value={newDate.recurrence} onChange={(e) => setNewDate({ ...newDate, recurrence: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"><option value="none">Ponctuelle</option><option value="monthly">Tous les mois</option><option value="yearly">Tous les ans</option></select>
                           </div>
-                          <input type="text" placeholder="Note / détail..." value={newDate.note} onChange={(e) => setNewDate({ ...newDate, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                          <input type="text" placeholder="Note" value={newDate.note} onChange={(e) => setNewDate({ ...newDate, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
                           <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Ajouter la date</button>
                         </form>
                       )}
-                      {sortedDates.length === 0 ? <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] text-xs text-[#9e947f] text-center">Aucune date enregistrée.</div> : (
-                        <div className="space-y-2">{sortedDates.map((d) => {
-                          const rec = d.recurrence || 'none';
-                          const info = getOccurrenceInfo(d.event_date, rec);
-                          return (
-                            <div key={d.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap"><span className="font-bold text-sm">{d.title}</span><span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold inline-flex items-center gap-1">{rec !== 'none' && <Icons.Repeat className="w-2.5 h-2.5" />}{formatDateRecurrence(rec)}</span></div>
-                                <div className="text-xs text-[#9e947f] mt-0.5 tabular-nums">{rec === 'none' ? d.event_date : `Prochaine : ${info.nextIso}`} {d.note ? `• ${d.note}` : ''}</div>
-                                {isGoddess && (
-                                  <select value={rec} onChange={(e) => handleUpdateDateRecurrence(d, e.target.value)} className="mt-2 bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b] font-semibold"><option value="none">Ponctuelle</option><option value="monthly">Tous les mois</option><option value="yearly">Tous les ans</option></select>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className={`px-3 py-1 rounded-full text-xs font-extrabold tabular-nums ${info.days === 0 ? 'gold-btn' : info.days > 0 ? 'bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b]' : 'bg-[#18181d] text-[#9e947f]'}`}>{info.days === 0 ? 'Aujourd’hui' : info.days > 0 ? `J-${info.days}` : 'Passée'}</span>
-                                {isGoddess && <button onClick={async () => { await sb.from('important_dates').delete().eq('id', d.id); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>}
-                              </div>
-                            </div>
-                          );
-                        })}</div>
-                      )}
-                    </section>
-                  )}
-                </div>
-              )}
-
-              {/* COMPTABILITÉ / PAIEMENTS */}
-              {(activeTab === 'accounting' || activeTab === 'payments') && (
-                <div className="space-y-6">
-                  {!isGoddess && renderDogJournalSection()}
-
-                  {isGoddess && (
-                    <>
-                      <div className="p-5 rounded-3xl bg-gradient-to-br from-[#2a200a] via-[#12110e] to-[#0b0b0d] border border-[#d4af37]/55 flex items-center justify-between shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
-                        <div><div className="text-[10px] uppercase tracking-[0.22em] text-[#d4af37] font-bold">Total validé perçu</div><div className="text-3xl font-extrabold gold-text mt-1 tabular-nums">{accounting.total} €</div></div>
-                        <Icons.TrendingUp className="w-10 h-10 text-[#e7c86b]" />
-                      </div>
-                      <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
-                        <div className="flex items-center justify-between"><span className="font-editorial font-bold text-xl">Export CSV (validés)</span><span className="text-[11px] text-[#e7c86b] font-semibold tabular-nums">{filteredValidatedPayments.length} ligne(s)</span></div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <select value={csvDogFilter} onChange={(e) => setCsvDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"><option value="all">Tous les payeurs</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}{externalContributors.map((ext) => <option key={ext.id} value={ext.id}>{ext.username} (Ext.)</option>)}<option value="__other__">Tous externes</option></select>
-                          <input type="date" value={csvFromDate} onChange={(e) => setCsvFromDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                          <input type="date" value={csvToDate} onChange={(e) => setCsvToDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
-                        </div>
-                        <button type="button" onClick={handleExportPaymentsCsv} className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center justify-center gap-2"><Icons.Download className="w-4 h-4" /> Exporter CSV ({filteredValidatedPayments.length})</button>
-                      </section>
-                      <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                        <div className="font-editorial font-bold text-xl">Total par chien / contributeur</div>
-                        {accounting.byDog.map((d) => (
-                          <div key={d.id} className="space-y-1">
-                            <div className="flex justify-between text-xs"><span className="font-semibold flex items-center gap-1.5">{d.username}{d.isExternal && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b]">Ext.</span>}</span><span className="font-bold text-[#e7c86b] tabular-nums">{d.total} €</span></div>
-                            <div className="h-2 rounded-full bg-[#070708] overflow-hidden border border-[#2c2518]"><div className="h-full bg-gradient-to-r from-[#b38924] to-[#f0d475]" style={{ width: `${accounting.total ? Math.round((d.total / accounting.total) * 100) : 0}%` }} /></div>
-                          </div>
-                        ))}
-                      </section>
-                      {accounting.byMonth.length > 0 && (
-                        <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2">
-                          <div className="font-editorial font-bold text-xl">Évolution mensuelle</div>
-                          {accounting.byMonth.map((m) => <div key={m.month} className="flex justify-between text-xs border-b border-[#1e1b14] pb-1.5 tabular-nums"><span className="text-[#c7bea9]">{m.month}</span><span className="font-bold text-[#e7c86b]">{m.sum} €</span></div>)}
-                        </section>
-                      )}
-                    </>
-                  )}
-
-                  <form onSubmit={async (e) => {
-                    e.preventDefault();
-                    const isOther = isGoddess && effectivePaymentDogId === '__other__';
-                    const targetDog = isGoddess ? (isOther ? null : effectivePaymentDogId) : currentUser.id;
-                    const extName = isOther ? (newPayment.externalName.trim() || 'Autre') : null;
-                    if (!isOther && !targetDog) return showToast('Sélectionnez un payeur.');
-                    const amountVal = Number(newPayment.amount);
-                    if (!amountVal || amountVal <= 0) return showToast('Montant invalide.');
-                    const methodVal = newPayment.method.trim() || 'Autre';
-                    const noteVal = newPayment.note.trim() || 'Tribut';
-                    const payload = { goddess_id: goddessId, dog_id: targetDog, amount: amountVal, method: methodVal, note: noteVal, paid_at: todayIso(), status: isGoddess ? 'validated' : 'pending', added_by: safeAddedBy, ...(extName ? { payer_name: extName } : {}) };
-                    let { error } = await sb.from('payments').insert(payload);
-                    if (error && /payer_name/i.test(error.message)) {
-                      const fallback = await sb.from('payments').insert({ goddess_id: goddessId, dog_id: targetDog, amount: amountVal, method: methodVal, note: extName ? `[${extName}] ${noteVal}` : noteVal, paid_at: todayIso(), status: isGoddess ? 'validated' : 'pending', added_by: safeAddedBy });
-                      error = fallback.error;
-                    }
-                    if (error) return showToast('Erreur : ' + error.message);
-                    showToast(isGoddess ? 'Paiement enregistré.' : 'Paiement envoyé ! En attente de validation.');
-                    if (!isGoddess) notify(goddessId, `${currentUser.username} a déclaré un paiement de ${amountVal} € (${methodVal}).`, 'payment').catch((e) => console.warn('NOTIFY_PAY_ERR:', e));
-                    setNewPayment({ dogId: '', externalName: '', amount: '', method: '', note: '' });
-                    loadAllData(false);
-                  }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
-                    <div className="font-editorial font-bold text-xl">{isGoddess ? 'Enregistrer un paiement reçu' : 'Déclarer un paiement effectué'}</div>
-                    {isGoddess && (
-                      <>
-                        <select value={effectivePaymentDogId} onChange={(e) => setNewPayment({ ...newPayment, dogId: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}<option value="__other__">Autre (contributeur externe)</option></select>
-                        {effectivePaymentDogId === '__other__' && <input type="text" required placeholder="Nom du contributeur" value={newPayment.externalName} onChange={(e) => setNewPayment({ ...newPayment, externalName: e.target.value })} className="w-full bg-[#070708] border border-[#d4af37]/50 rounded-xl px-3 py-2 text-xs" />}
-                      </>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <input type="number" step="0.01" required placeholder="Montant €" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                      <input type="text" placeholder="Plateforme (ex: PayPal)" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                    </div>
-                    <input type="text" placeholder="Motif (ex: Tribut, Wishlist...)" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                    <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold">{isGoddess ? 'Ajouter' : 'Envoyer pour validation'}</button>
-                  </form>
-
-                  {pendingPaymentsList.length > 0 && (
-                    <section className="space-y-2.5">
-                      <SectionHeader icon={Icons.CreditCard} iconClass="text-[#e5c158]" title="Paiements en attente" count={pendingPaymentsList.length} />
-                      {pendingPaymentsList.map((p) => {
-                        const dog = myDogs.find((u) => u.id === p.dog_id);
-                        const label = dog?.username || p.payer_name || 'Autre';
+                      {sortedDates.map((d) => {
+                        const rec = d.recurrence || 'none';
+                        const info = getOccurrenceInfo(d.event_date, rec);
                         return (
-                          <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                            <div><div className="font-bold text-sm tabular-nums">{p.amount} € <span className="text-[#c7bea9] font-normal">via {p.method}</span></div><div className="text-[#9e947f]">{isGoddess ? `${label} • ` : ''}{p.note || 'Tribut'} • {p.paid_at}</div></div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {isGoddess ? (
+                          <div key={d.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap"><span className="font-bold text-sm">{d.title}</span><span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1b160c] border border-[#d4af37]/40 text-[#e7c86b] font-semibold inline-flex items-center gap-1"><Icons.Repeat className="w-3 h-3" />{formatDateRecurrence(rec)}</span></div>
+                              <div className="text-xs text-[#9e947f] tabular-nums">{info.nextIso}{d.note ? ` • ${d.note}` : ''}</div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className={`px-3 py-1 rounded-full text-xs font-extrabold tabular-nums ${info.isPast ? 'bg-[#18181d] text-[#9e947f]' : info.days === 0 ? 'gold-btn' : 'bg-[#1b160c] text-[#e7c86b]'}`}>{info.isPast ? 'Passée' : info.days === 0 ? 'Aujourd’hui' : `J-${info.days}`}</span>
+                              {isGoddess && (
                                 <>
-                                  <button onClick={async () => { await runSb(sb.from('payments').update({ status: 'validated' }).eq('id', p.id), 'Paiement validé !'); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold">Valider</button>
-                                  <button onClick={async () => { await runSb(sb.from('payments').update({ status: 'rejected' }).eq('id', p.id), 'Paiement refusé.'); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 font-bold">Refuser</button>
+                                  <select aria-label="Récurrence" value={rec} onChange={(e) => handleUpdateDateRecurrence(d, e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b]"><option value="none">Ponctuelle</option><option value="monthly">Mensuelle</option><option value="yearly">Annuelle</option></select>
+                                  <button onClick={async () => { await runSb(sb.from('important_dates').delete().eq('id', d.id)); loadAllData(false); }} className="text-[#7a7160] hover:text-rose-300"><Icons.Trash className="w-4 h-4" /></button>
                                 </>
-                              ) : <span className="px-2.5 py-1 rounded-full font-semibold bg-[#1f190c] text-[#e7c86b]">En attente</span>}
+                              )}
                             </div>
                           </div>
                         );
                       })}
                     </section>
                   )}
+                </div>
+              )}
 
+              {/* COMPTABILITÉ DÉESSE */}
+              {isGoddess && activeTab === 'accounting' && (
+                <div className="space-y-6">
+                  <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/50 flex items-center justify-between"><div><div className="text-xs uppercase tracking-wider text-[#d4af37] font-bold">Total tributs validés</div><div className="text-3xl font-extrabold gold-text mt-1 tabular-nums">{accounting.total} €</div></div><Icons.TrendingUp className="w-9 h-9 text-[#e7c86b]" /></div>
+                  <form onSubmit={async (e) => { e.preventDefault(); const isExternal = effectivePaymentDogId === '__other__'; const externalName = (newPayment.externalName || '').trim() || 'Autre'; const ok = await runSb(sb.from('payments').insert({ goddess_id: goddessId, dog_id: isExternal ? null : effectivePaymentDogId, payer_name: isExternal ? externalName : null, amount: Number(newPayment.amount), method: newPayment.method || 'Manuel', note: newPayment.note, paid_at: todayIso(), status: 'validated', added_by: 'goddess' }), 'Paiement ajouté !'); if (ok) { setNewPayment({ dogId: myDogs[0]?.id || '', externalName: '', amount: '', method: '', note: '' }); loadAllData(false); } }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
+                    <h2 className="font-editorial font-bold text-xl">Enregistrer un tribut</h2>
+                    <div className="grid grid-cols-2 gap-2"><select value={effectivePaymentDogId} onChange={(e) => setNewPayment({ ...newPayment, dogId: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}<option value="__other__">Autre / Externe</option></select><input type="number" required min="1" step="0.01" placeholder="Montant €" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /></div>
+                    {effectivePaymentDogId === '__other__' && <input type="text" required placeholder="Nom du payeur externe (ex: Invité, Don anonyme...)" value={newPayment.externalName} onChange={(e) => setNewPayment({ ...newPayment, externalName: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />}
+                    <div className="grid grid-cols-2 gap-2"><input type="text" placeholder="Plateforme" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /><input type="text" placeholder="Motif" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" /></div>
+                    <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Ajouter à la compta</button>
+                  </form>
+                  <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap"><h2 className="font-editorial font-bold text-xl">Export CSV des tributs validés</h2><button type="button" onClick={handleExportPaymentsCsv} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold flex items-center gap-1.5"><Icons.Download className="w-3.5 h-3.5" />Export CSV ({filteredValidatedPayments.length})</button></div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select value={csvDogFilter} onChange={(e) => setCsvDogFilter(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"><option value="all">Tous les payeurs</option>{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username}</option>)}{externalContributors.map((ext) => <option key={ext.id} value={ext.id}>{ext.username} (externe)</option>)}<option value="__other__">Autre / Externe (tous)</option></select>
+                      <input type="date" value={csvFromDate} onChange={(e) => setCsvFromDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                      <input type="date" value={csvToDate} onChange={(e) => setCsvToDate(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs" />
+                    </div>
+                  </section>
+                  <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2"><h2 className="font-editorial font-bold text-xl">Par contributeur</h2>{accounting.byDog.map((d) => <div key={d.id} className="flex items-center justify-between py-2 border-b border-[#2c2518] last:border-0 text-sm"><span className="font-semibold">{d.username}{d.isExternal ? <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-[#1b160c] border border-[#3d321c] text-[#9e947f] font-semibold">Externe</span> : null}</span><span className="font-extrabold text-[#e7c86b] tabular-nums">{d.total} €</span></div>)}</section>
+                  {pendingPaymentsList.length > 0 && (
+                    <section className="space-y-2">
+                      <h2 className="font-editorial font-bold text-xl">Paiements en attente ({pendingPaymentsList.length})</h2>
+                      {pendingPaymentsList.map((p) => (
+                        <div key={p.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
+                          <div><div className="text-sm font-bold tabular-nums">{p.amount} € • {myDogs.find((u) => u.id === p.dog_id)?.username || p.payer_name || 'Autre'}</div><div className="text-xs text-[#9e947f]">{p.method} • {p.note} • {p.paid_at}</div></div>
+                          <div className="flex gap-1.5"><button onClick={async () => { await runSb(sb.from('payments').update({ status: 'validated' }).eq('id', p.id), 'Paiement validé !'); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button><button onClick={async () => { await runSb(sb.from('payments').update({ status: 'rejected' }).eq('id', p.id), 'Paiement refusé.'); loadAllData(false); }} className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold">Refuser</button></div>
+                        </div>
+                      ))}
+                    </section>
+                  )}
                   <CollapsibleHistory
                     title="Historique des paiements"
                     count={historyPaymentsList.length}
-                    open={isGoddess ? historyOpen.accountingPayments : historyOpen.dogPayments}
-                    onToggle={() => toggleHistory(isGoddess ? 'accountingPayments' : 'dogPayments')}
-                    badgeClass="text-emerald-300"
+                    open={historyOpen.accountingPayments}
+                    onToggle={() => toggleHistory('accountingPayments')}
                   >
                     {historyPaymentsList.length === 0 ? (
-                      <div className="text-xs text-[#9e947f] bg-[#070708] border border-[#2c2518] rounded-xl p-3 text-center">Aucun paiement archivé.</div>
-                    ) : historyPaymentsList.map((p) => {
-                      const dog = myDogs.find((u) => u.id === p.dog_id);
-                      const label = dog?.username || p.payer_name || 'Autre';
-                      return (
-                        <div key={p.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                          <div><div className="font-bold text-sm tabular-nums">{p.amount} € <span className="text-[#c7bea9] font-normal">via {p.method}</span></div><div className="text-[#9e947f]">{isGoddess ? `${label} • ` : ''}{p.note || 'Tribut'} • {p.paid_at}</div></div>
-                          <span className={`px-2.5 py-1 rounded-full font-semibold shrink-0 ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-rose-950/70 text-rose-200'}`}>{p.status === 'validated' ? 'Validé' : 'Refusé'}</span>
-                        </div>
-                      );
-                    })}
+                      <div className="text-xs text-[#9e947f]">Aucun paiement dans l’historique.</div>
+                    ) : historyPaymentsList.map((p) => (
+                      <div key={p.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2">
+                        <div><div className="text-sm font-bold tabular-nums">{p.amount} € • {myDogs.find((u) => u.id === p.dog_id)?.username || p.payer_name || 'Autre'}</div><div className="text-xs text-[#9e947f]">{p.method} • {p.note} • {p.paid_at}</div></div>
+                        <span className={`text-xs px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-rose-950/70 text-rose-200'}`}>{p.status === 'validated' ? 'Validé' : 'Refusé'}</span>
+                      </div>
+                    ))}
+                  </CollapsibleHistory>
+                </div>
+              )}
+
+              {/* TRIBUTS CHIEN */}
+              {!isGoddess && activeTab === 'payments' && (
+                <div className="space-y-6">
+                  <form onSubmit={async (e) => { e.preventDefault(); const ok = await runSb(sb.from('payments').insert({ goddess_id: goddessId, dog_id: currentUser.id, amount: Number(newPayment.amount), method: newPayment.method || 'Lien', note: newPayment.note, paid_at: todayIso(), status: 'pending', added_by: 'dog' }), 'Paiement déclaré !'); if (!ok) return; setNewPayment({ dogId: '', externalName: '', amount: '', method: '', note: '' }); notify(goddessId, `${currentUser.username} a déclaré un paiement de ${newPayment.amount} €`, 'payment').catch((e) => console.warn('NOTIFY_PAY_ERR:', e)); loadAllData(false); }} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+                    <h2 className="font-editorial font-bold text-xl">Déclarer un tribut</h2>
+                    <div className="grid grid-cols-2 gap-2"><input type="number" required min="1" step="0.01" placeholder="Montant €" value={newPayment.amount} onChange={(e) => setNewPayment({ ...newPayment, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" /><input type="text" required placeholder="Plateforme" value={newPayment.method} onChange={(e) => setNewPayment({ ...newPayment, method: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" /></div>
+                    <input type="text" placeholder="Motif" value={newPayment.note} onChange={(e) => setNewPayment({ ...newPayment, note: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" />
+                    <button type="submit" className="w-full py-3 rounded-xl gold-btn font-extrabold text-sm">Envoyer la déclaration</button>
+                  </form>
+                  {renderDogJournalSection()}
+                  {pendingPaymentsList.length > 0 && (
+                    <section className="space-y-2.5">
+                      <h2 className="font-editorial font-bold text-xl">Tributs en attente ({pendingPaymentsList.length})</h2>
+                      {pendingPaymentsList.map((p) => (
+                        <div key={p.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between"><div><div className="font-bold text-sm tabular-nums">{p.amount} € • {p.method}</div><div className="text-xs text-[#9e947f]">{p.note} • {p.paid_at}</div></div><span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-[#1f190c] text-[#e7c86b]">En attente</span></div>
+                      ))}
+                    </section>
+                  )}
+                  <CollapsibleHistory
+                    title="Historique des tributs"
+                    count={historyPaymentsList.length}
+                    open={historyOpen.dogPayments}
+                    onToggle={() => toggleHistory('dogPayments')}
+                  >
+                    {historyPaymentsList.length === 0 ? (
+                      <div className="text-xs text-[#9e947f]">Aucun tribut validé ou refusé.</div>
+                    ) : historyPaymentsList.map((p) => (
+                      <div key={p.id} className="p-4 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between"><div><div className="font-bold text-sm tabular-nums">{p.amount} € • {p.method}</div><div className="text-xs text-[#9e947f]">{p.note} • {p.paid_at}</div></div><span className={`text-xs px-2.5 py-1 rounded-full font-semibold ${p.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : 'bg-rose-950/70 text-rose-200'}`}>{p.status === 'validated' ? 'Validé' : 'Refusé'}</span></div>
+                    ))}
                   </CollapsibleHistory>
                 </div>
               )}
             </MainErrorBoundary>
           </main>
 
-          <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#0b0b0d]/95 border-t border-[#2c2518] backdrop-blur-md ios-safe-bottom">
-            <div className="max-w-xl mx-auto px-1.5 py-2 grid grid-cols-6 gap-0.5">
-              {tabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
+          <nav className="fixed bottom-0 inset-x-0 bg-[#0b0b0d]/95 border-t border-[#2c2518] z-30 backdrop-blur-md ios-safe-bottom">
+            <div className="max-w-xl mx-auto grid grid-cols-6">
+              {tabs.map((t) => {
+                const Icon = t.icon, active = activeTab === t.id;
                 return (
-                  <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${active ? 'text-[#f0d475] bg-[#1a150b]' : 'text-[#8e8677] hover:text-[#d6ceb9]'}`}>
-                    <Icon className="w-5 h-5" />
-                    <span className="text-[10px] font-semibold mt-0.5 truncate max-w-full px-0.5">{tab.label}</span>
-                    {tab.badge > 0 && <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">{tab.badge}</span>}
+                  <button key={t.id} onClick={() => setActiveTab(t.id)} className={`relative py-2.5 flex flex-col items-center justify-center gap-0.5 transition ${active ? 'text-[#e7c86b]' : 'text-[#8c8270] hover:text-[#d8cfb9]'}`}>
+                    <div className="relative"><Icon className="w-5 h-5" />{t.badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[10px] font-extrabold flex items-center justify-center tabular-nums">{t.badge}</span>}</div>
+                    <span className="text-[10px] font-semibold truncate max-w-full px-0.5">{t.label}</span>
                   </button>
                 );
               })}
