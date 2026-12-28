@@ -1,4 +1,4 @@
-const CACHE_NAME = 'regence-cache-v18';
+const CACHE_NAME = 'regence-cache-v19';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -6,13 +6,66 @@ const ASSETS_TO_CACHE = [
   './icon-notif-v2.png',
 ];
 
-let notifPrefs = {
+const DB_NAME = 'regence_sw_db';
+const STORE_NAME = 'prefs';
+const PREFS_KEY = 'notif_prefs';
+
+const DEFAULT_PREFS = {
   task: true,
   punishment: true,
   reward: true,
   payment: true,
   points: true,
 };
+
+let notifPrefs = { ...DEFAULT_PREFS };
+
+function openPrefsDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in self)) return resolve(null);
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function savePrefsToIdb(prefs) {
+  try {
+    const db = await openPrefsDb();
+    if (!db) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(prefs, PREFS_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {}
+}
+
+async function loadPrefsFromIdb() {
+  try {
+    const db = await openPrefsDb();
+    if (!db) return notifPrefs;
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(PREFS_KEY);
+      req.onsuccess = () => {
+        const merged = { ...DEFAULT_PREFS, ...(req.result || {}) };
+        notifPrefs = merged;
+        resolve(merged);
+      };
+      req.onerror = () => resolve(notifPrefs);
+    });
+  } catch (_) {
+    return notifPrefs;
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -23,22 +76,25 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
         keys
           .filter((key) => key !== CACHE_NAME)
           .map((key) => caches.delete(key))
-      )
-    )
+      );
+      await loadPrefsFromIdb();
+      await self.clients.claim();
+    })()
   );
-  self.clients.claim();
 });
 
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data) return;
   if (data.type === 'NOTIF_PREFS' && data.prefs && typeof data.prefs === 'object') {
-    notifPrefs = { ...notifPrefs, ...data.prefs };
+    notifPrefs = { ...DEFAULT_PREFS, ...notifPrefs, ...data.prefs };
+    event.waitUntil(savePrefsToIdb(notifPrefs));
   }
 });
 
@@ -54,28 +110,39 @@ self.addEventListener('fetch', (event) => {
 
   if (isHtmlRequest) {
     event.respondWith(
-      fetch(event.request)
-        .then((response) => {
+      (async () => {
+        try {
+          const response = await fetch(event.request);
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy))
+          );
           return response;
-        })
-        .catch(() => caches.match('./index.html'))
+        } catch (_) {
+          return (await caches.match('./index.html')) || Response.error();
+        }
+      })()
     );
     return;
   }
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    (async () => {
+      const cached = await caches.match(event.request);
       if (cached) return cached;
-      return fetch(event.request).then((response) => {
+      try {
+        const response = await fetch(event.request);
         if (response && response.status === 200) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy))
+          );
         }
         return response;
-      });
-    })
+      } catch (_) {
+        return Response.error();
+      }
+    })()
   );
 });
 
@@ -89,11 +156,7 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const category = payload.category || 'system';
-  if (category !== 'system' && notifPrefs[category] === false) {
-    return;
-  }
-
+  const category = String(payload.category || 'system').trim().toLowerCase();
   const title = payload.title || 'Régence';
   const body = payload.body || 'Nouvelle notification.';
   const data = {
@@ -105,14 +168,20 @@ self.addEventListener('push', (event) => {
   };
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: payload.icon || './icon-notif-v2.png',
-      badge: payload.badge || './icon-notif-v2.png',
-      tag: payload.tag || 'regence-notif',
-      renotify: true,
-      data,
-    })
+    (async () => {
+      const prefs = await loadPrefsFromIdb();
+      if (category !== 'system' && prefs[category] === false) {
+        return;
+      }
+      await self.registration.showNotification(title, {
+        body,
+        icon: payload.icon || './icon-notif-v2.png',
+        badge: payload.badge || './icon-notif-v2.png',
+        tag: payload.tag || 'regence-notif',
+        renotify: true,
+        data,
+      });
+    })()
   );
 });
 
