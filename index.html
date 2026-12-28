@@ -2413,24 +2413,6 @@
         showToast('Récurrence mise à jour.');
         loadAllData(false);
       };
-      const handleUpdateWishPriority = async (wishId, nextPriority) => {
-        if (!wishId || !nextPriority || !sb) return;
-        const prioOrder = { urgent: 0, normal: 1, high: 2 };
-        setWishlist((prev) =>
-          [...prev]
-            .map((w) => (w.id === wishId ? { ...w, priority: nextPriority } : w))
-            .sort((a, b) =>
-              a.is_fulfilled !== b.is_fulfilled
-                ? (a.is_fulfilled ? 1 : -1)
-                : ((prioOrder[a.priority] ?? 3) - (prioOrder[b.priority] ?? 3))
-            )
-        );
-        const ok = await runSb(
-          sb.from('wishlist_items').update({ priority: nextPriority }).eq('id', wishId),
-          'Priorité mise à jour.'
-        );
-        if (ok) loadAllData(false);
-      };
       const handleRegister = async (e) => {
         e.preventDefault(); setAuthError(''); setAuthSuccess('');
         if (regPassword.length < 6) return setAuthError('Mot de passe : 6 caractères minimum.');
@@ -3978,40 +3960,7 @@
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {w.url && <a href={w.url} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-semibold text-[#e7c86b]">Voir</a>}
-                            {isGoddess && (
-                              <>
-                                <select
-                                  aria-label={`Priorité de ${w.title}`}
-                                  value={w.priority || 'normal'}
-                                  onChange={(e) => handleUpdateWishPriority(w.id, e.target.value)}
-                                  className="bg-[#070708] border border-[#3d321c] rounded-xl px-2 py-1.5 text-xs font-semibold text-[#e7c86b]"
-                                >
-                                  <option value="urgent">Prioritaire</option>
-                                  <option value="normal">Normal</option>
-                                  <option value="high">Peu important</option>
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await runSb(sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id));
-                                    loadAllData(false);
-                                  }}
-                                  className="p-2 rounded-xl bg-emerald-950/70 border border-emerald-700/40 text-emerald-300"
-                                >
-                                  <Icons.Check className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await runSb(sb.from('wishlist_items').delete().eq('id', w.id));
-                                    loadAllData(false);
-                                  }}
-                                  className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400"
-                                >
-                                  <Icons.Trash className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
+                            {isGoddess && <><button onClick={async () => { await runSb(sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id)); loadAllData(false); }} className="p-2 rounded-xl bg-emerald-950/70 border border-emerald-700/40 text-emerald-300"><Icons.Check className="w-4 h-4" /></button><button onClick={async () => { await runSb(sb.from('wishlist_items').delete().eq('id', w.id)); loadAllData(false); }} className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400"><Icons.Trash className="w-4 h-4" /></button></>}
                           </div>
                         </div>
                       ))}
