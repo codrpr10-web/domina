@@ -93,7 +93,7 @@ self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data) return;
   if (data.type === 'NOTIF_PREFS' && data.prefs && typeof data.prefs === 'object') {
-    notifPrefs = { ...DEFAULT_PREFS, ...notifPrefs, ...data.prefs };
+    notifPrefs = { ...DEFAULT_PREFS, ...data.prefs };
     event.waitUntil(savePrefsToIdb(notifPrefs));
   }
 });
@@ -201,6 +201,7 @@ self.addEventListener('notificationclick', (event) => {
           client.postMessage({
             type: 'DEEP_LINK',
             payload: {
+              url: info.url || './',
               tab: info.tab || null,
               subtab: info.subtab || null,
               filter: info.filter || null,
