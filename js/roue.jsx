@@ -166,27 +166,56 @@
           <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-editorial font-bold text-xl">Gérer mes roues</h3>
-              {activeWheel && !activeWheel.is_default && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!sb) return;
-                    await sb
-                      .from('punishment_wheels')
-                      .update({ is_default: false })
-                      .eq('goddess_id', goddessId);
-                    await sb
-                      .from('punishment_wheels')
-                      .update({ is_default: true })
-                      .eq('id', activeWheel.id);
-                    safeToast('Définie par défaut !');
-                    safeReload(activeWheel.id);
-                  }}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] font-semibold"
-                >
-                  Par défaut
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {activeWheel && !activeWheel.is_default && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!sb) return;
+                      await sb
+                        .from('punishment_wheels')
+                        .update({ is_default: false })
+                        .eq('goddess_id', goddessId);
+                      await sb
+                        .from('punishment_wheels')
+                        .update({ is_default: true })
+                        .eq('id', activeWheel.id);
+                      safeToast('Définie par défaut !');
+                      safeReload(activeWheel.id);
+                    }}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] font-semibold"
+                  >
+                    Par défaut
+                  </button>
+                )}
+
+                {activeWheel && !activeWheel.is_default && wheelList.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!sb || typeof runSb !== 'function') return;
+                      if (
+                        typeof window !== 'undefined' &&
+                        !window.confirm(`Supprimer la roue "${activeWheel.name}" ?`)
+                      ) {
+                        return;
+                      }
+                      const ok = await runSb(
+                        sb.from('punishment_wheels').delete().eq('id', activeWheel.id),
+                        'Roue supprimée.'
+                      );
+                      if (ok) {
+                        if (typeof selectWheel === 'function') selectWheel('');
+                        safeReload();
+                      }
+                    }}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 font-semibold flex items-center gap-1"
+                  >
+                    {TrashIcon ? <TrashIcon className="w-3.5 h-3.5" /> : null}
+                    Supprimer
+                  </button>
+                )}
+              </div>
             </div>
 
             <form
