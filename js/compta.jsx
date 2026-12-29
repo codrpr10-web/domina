@@ -357,7 +357,7 @@
           </form>
         </section>
 
-        {!isGoddess && typeof renderDogJournalSection === 'function' && renderDogJournalSection()}
+        
 
         <section className="space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
@@ -443,6 +443,8 @@
             })
           )}
         </section>
+
+        {!isGoddess && typeof renderDogJournalSection === 'function' && renderDogJournalSection()}
 
         {renderHistory(
           'Historique des paiements',
