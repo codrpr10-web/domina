@@ -38,6 +38,7 @@
 
     const [showExportModal, setShowExportModal] = useState(false);
     const [showPaymentModal, setShowPaymentModal] = useState(false);
+    const [showAllMonths, setShowAllMonths] = useState(false);
 
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
@@ -94,37 +95,59 @@
 
     const DownloadIcon = Icons && Icons.Download ? Icons.Download : null;
     const PlusIcon = Icons && Icons.Plus ? Icons.Plus : null;
+
+    const totalEncaisse = Number((accounting && accounting.total) || 0);
     const maxMonthSum = Math.max(...byMonth.map((x) => Number(x.sum) || 0), 1);
+    const avgMonthSum =
+      byMonth.length > 0
+        ? Math.round(
+            byMonth.reduce((acc, x) => acc + (Number(x.sum) || 0), 0) / byMonth.length
+          )
+        : 0;
+    const visibleMonths = showAllMonths ? byMonth : byMonth.slice(0, 4);
+
+    const maxDogTotal = Math.max(...byDog.map((d) => Number(d.total) || 0), 1);
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         {isGoddess && (
           <>
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/45">
-              <div className="text-[11px] text-[#e7c86b] uppercase tracking-[0.2em] font-bold">
-                Total Encaissé (Validé)
+            <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/45 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[11px] text-[#e7c86b] uppercase tracking-[0.2em] font-bold">
+                    Total Encaissé (Validé)
+                  </div>
+                  <div className="text-4xl font-extrabold gold-text mt-1 tabular-nums">
+                    {totalEncaisse} €
+                  </div>
+                </div>
+                {pendingList.length > 0 && (
+                  <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-950/80 border border-amber-600/50 text-amber-200 font-bold tabular-nums shrink-0">
+                    {pendingList.length} en attente
+                  </span>
+                )}
               </div>
-              <div className="text-4xl font-extrabold gold-text mt-1 tabular-nums">
-                {(accounting && accounting.total) || 0} €
+
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#2c2518]/80">
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentModal(true)}
+                  className="py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                >
+                  {PlusIcon ? <PlusIcon className="w-4 h-4 shrink-0" /> : null}
+                  <span className="truncate">Ajouter paiement</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExportModal(true)}
+                  className="py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  {DownloadIcon ? <DownloadIcon className="w-4 h-4 shrink-0" /> : null}
+                  <span className="truncate">Export compta ({csvRows.length})</span>
+                </button>
               </div>
             </div>
-
-            <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-[#f7f3e8]">Comptabilité</div>
-                <div className="text-xs text-[#9e947f] tabular-nums">
-                  {csvRows.length} ligne(s) prête(s) à l’export
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowExportModal(true)}
-                className="px-4 py-2.5 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
-              >
-                {DownloadIcon ? <DownloadIcon className="w-4 h-4" /> : null}
-                Export comptabilités
-              </button>
-            </section>
 
             {showExportModal && (
               <div
@@ -204,12 +227,22 @@
 
             {byMonth.length > 0 && (
               <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                <h3 className="font-editorial font-bold text-xl">Revenus par mois</h3>
-                <div className="space-y-2">
-                  {byMonth.map((m) => (
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="font-editorial font-bold text-xl">Revenus par mois</h3>
+                  <div className="text-[11px] text-[#9e947f] tabular-nums">
+                    Moy. <span className="text-[#e7c86b] font-bold">{avgMonthSum} €</span>
+                  </div>
+                </div>
+                <div className="space-y-2.5">
+                  {visibleMonths.map((m) => (
                     <div key={m.month} className="space-y-1">
                       <div className="flex justify-between text-xs tabular-nums">
-                        <span className="text-[#c7bea9]">{m.month}</span>
+                        <span className="text-[#c7bea9]">
+                          {m.month}
+                          {typeof m.count === 'number' ? (
+                            <span className="text-[#7a7160] ml-1.5">• {m.count}</span>
+                          ) : null}
+                        </span>
                         <span className="font-bold text-[#e7c86b]">{m.sum} €</span>
                       </div>
                       <div className="h-2 rounded-full bg-[#1a1814] overflow-hidden">
@@ -223,57 +256,102 @@
                     </div>
                   ))}
                 </div>
+                {byMonth.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMonths((v) => !v)}
+                    className="w-full py-1.5 rounded-xl bg-[#070708] border border-[#2c2518] text-[11px] font-semibold text-[#e7c86b]"
+                  >
+                    {showAllMonths ? 'Réduire' : `Voir tout (${byMonth.length} mois)`}
+                  </button>
+                )}
               </section>
             )}
 
             <section className="space-y-2.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
-                Total par payeur
-              </h3>
-              {byDog.map((d) => (
-                <div
-                  key={d.id}
-                  className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between text-sm"
-                >
-                  <span className="font-semibold flex items-center gap-2">
-                    <span>{d.username}</span>
-                    {d.isExternal ? (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#18181d] border border-[#3d321c] text-[#e7c86b]">
-                        Externe
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
+                  Total par payeur
+                </h3>
+                {csvDogFilter !== 'all' && typeof setCsvDogFilter === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => setCsvDogFilter('all')}
+                    className="text-[11px] text-[#e7c86b] underline"
+                  >
+                    Réinitialiser filtre export
+                  </button>
+                )}
+              </div>
+              {byDog.map((d) => {
+                const dogTotal = Number(d.total) || 0;
+                const sharePct =
+                  totalEncaisse > 0 ? Math.round((dogTotal / totalEncaisse) * 100) : 0;
+                const barPct = Math.round((dogTotal / maxDogTotal) * 100);
+                const isSelected = csvDogFilter === d.id;
+
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      if (typeof setCsvDogFilter === 'function') {
+                        setCsvDogFilter(isSelected ? 'all' : d.id);
+                      }
+                    }}
+                    className={`w-full text-left p-3.5 rounded-2xl bg-[#111114] border transition space-y-2 ${
+                      isSelected ? 'border-[#d4af37]' : 'border-[#2c2518] hover:border-[#3d321c]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-sm gap-2">
+                      <span className="font-semibold flex items-center gap-2 min-w-0">
+                        <span className="truncate">{d.username}</span>
+                        {d.isExternal ? (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#18181d] border border-[#3d321c] text-[#e7c86b] shrink-0">
+                            Externe
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[#9e947f] font-normal tabular-nums shrink-0">
+                            ({d.points || 0} pts)
+                          </span>
+                        )}
                       </span>
-                    ) : (
-                      <span className="text-xs text-[#9e947f] font-normal tabular-nums">
-                        ({d.points || 0} pts)
+                      <span className="font-extrabold text-[#e7c86b] tabular-nums shrink-0">
+                        {dogTotal} €{' '}
+                        <span className="text-[11px] text-[#9e947f] font-semibold">
+                          ({sharePct}%)
+                        </span>
                       </span>
-                    )}
-                  </span>
-                  <span className="font-extrabold text-[#e7c86b] tabular-nums">{d.total} €</span>
-                </div>
-              ))}
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#1a1814] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#8f6f21] to-[#e7c86b]"
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
             </section>
           </>
         )}
 
-        <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-[#f7f3e8]">
-              {isGoddess ? 'Paiements reçus' : 'Paiements envoyés'}
+        {!isGoddess && (
+          <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-[#f7f3e8]">Paiements envoyés</div>
+              <div className="text-xs text-[#9e947f]">Déclarer un virement à la Déesse</div>
             </div>
-            <div className="text-xs text-[#9e947f]">
-              {isGoddess
-                ? 'Enregistrer et valider un tribut'
-                : 'Déclarer un virement à la Déesse'}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowPaymentModal(true)}
-            className="px-4 py-2.5 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
-          >
-            {PlusIcon ? <PlusIcon className="w-4 h-4" /> : null}
-            {isGoddess ? 'Ajouter un paiement reçu' : 'Déclarer un paiement'}
-          </button>
-        </section>
+            <button
+              type="button"
+              onClick={() => setShowPaymentModal(true)}
+              className="px-4 py-2.5 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+            >
+              {PlusIcon ? <PlusIcon className="w-4 h-4" /> : null}
+              Déclarer un paiement
+            </button>
+          </section>
+        )}
 
         {showPaymentModal && (
           <div
@@ -415,6 +493,7 @@
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0.5"
                     required
@@ -475,14 +554,14 @@
               return (
                 <div
                   key={p.id}
-                  className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2"
+                  className="p-4 rounded-2xl bg-[#111114] border border-amber-700/35 flex items-center justify-between gap-2"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div className="font-bold text-sm tabular-nums">
                       {p.amount} €{' '}
                       <span className="text-xs font-normal text-[#9e947f]">via {p.method}</span>
                     </div>
-                    <div className="text-xs text-[#9e947f]">
+                    <div className="text-xs text-[#9e947f] truncate">
                       {payerLabel} • {p.note || 'Tribut'} • {p.paid_at}
                     </div>
                   </div>
@@ -560,26 +639,29 @@
           ) : (
             historyList.map((p) => {
               const payerLabel = getPayerLabel(p);
+              const isVal = p.status === 'validated';
               return (
                 <div
                   key={p.id}
                   className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div className="font-bold text-sm tabular-nums">
                       {p.amount} €{' '}
                       <span className="text-xs font-normal text-[#9e947f]">via {p.method}</span>
                     </div>
-                    <div className="text-xs text-[#9e947f]">
+                    <div className="text-xs text-[#9e947f] truncate">
                       {payerLabel} • {p.note || 'Tribut'} • {p.paid_at}
                     </div>
                   </div>
                   <span
-                    className={`text-xs font-bold shrink-0 ${
-                      p.status === 'validated' ? 'text-emerald-400' : 'text-rose-400'
+                    className={`text-[11px] px-2 py-0.5 rounded-full border font-bold shrink-0 ${
+                      isVal
+                        ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                        : 'bg-rose-950/70 border-rose-800/60 text-rose-200'
                     }`}
                   >
-                    {p.status === 'validated' ? 'Validé' : 'Refusé'}
+                    {isVal ? 'Validé' : 'Refusé'}
                   </span>
                 </div>
               );
