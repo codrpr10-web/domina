@@ -35,6 +35,45 @@
     return `${day} ${monthLabel}`;
   }
 
+  function toLocalIsoDate(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function applyExportDatePreset(preset, { todayIso, setCsvFromDate, setCsvToDate }) {
+    if (typeof setCsvFromDate !== 'function' || typeof setCsvToDate !== 'function') return;
+
+    if (preset === 'clear') {
+      setCsvFromDate('');
+      setCsvToDate('');
+      return;
+    }
+
+    const baseStr = typeof todayIso === 'function' ? todayIso() : toLocalIsoDate(new Date());
+    const match = String(baseStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const today = match
+      ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      : new Date();
+
+    const toIso = toLocalIsoDate(today);
+
+    if (preset === 'month') {
+      const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+      setCsvFromDate(toLocalIsoDate(firstOfMonth));
+      setCsvToDate(toIso);
+      return;
+    }
+
+    if (preset === '30d') {
+      const past30 = new Date(today);
+      past30.setDate(today.getDate() - 29);
+      setCsvFromDate(toLocalIsoDate(past30));
+      setCsvToDate(toIso);
+    }
+  }
+
   function ComptaSection(props) {
     const {
       isGoddess,
@@ -145,6 +184,33 @@
       return 'Filtre actif';
     }, [csvDogFilter, dogs, externals]);
 
+    const methodBreakdown = useMemo(() => {
+      const source =
+        csvRows.length > 0
+          ? csvRows
+          : historyList.filter((p) => p.status === 'validated');
+      const map = new Map();
+      source.forEach((p) => {
+        const label = String(p.method || 'Autre').trim() || 'Autre';
+        map.set(label, (map.get(label) || 0) + (Number(p.amount) || 0));
+      });
+      return Array.from(map.entries())
+        .map(([method, sum]) => ({ method, sum }))
+        .sort((a, b) => b.sum - a.sum);
+    }, [csvRows, historyList]);
+
+    const monthsWithDelta = useMemo(() => {
+      return byMonth.map((m, idx) => {
+        const currentSum = Number(m.sum) || 0;
+        const prev = byMonth[idx + 1];
+        if (!prev) return { ...m, deltaPct: null, deltaEur: null };
+        const prevSum = Number(prev.sum) || 0;
+        const deltaEur = currentSum - prevSum;
+        const deltaPct = prevSum > 0 ? Math.round((deltaEur / prevSum) * 100) : null;
+        return { ...m, deltaPct, deltaEur };
+      });
+    }, [byMonth]);
+
     const pendingSubtotal = useMemo(
       () => pendingList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0),
       [pendingList]
@@ -182,7 +248,7 @@
       byMonth.length > 0
         ? byMonth.reduce((acc, x) => acc + (Number(x.sum) || 0), 0) / byMonth.length
         : 0;
-    const visibleMonths = showAllMonths ? byMonth : byMonth.slice(0, 4);
+    const visibleMonths = showAllMonths ? monthsWithDelta : monthsWithDelta.slice(0, 4);
 
     const maxDogTotal = Math.max(...byDog.map((d) => Number(d.total) || 0), 1);
 
@@ -206,6 +272,18 @@
                   </span>
                 )}
               </div>
+
+              {methodBreakdown.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-[#c7bea9] tabular-nums">
+                  {methodBreakdown.map((item, idx) => (
+                    <span key={item.method} className="inline-flex items-center gap-1.5">
+                      {idx > 0 && <span className="text-[#6d6452]">/</span>}
+                      <span className="text-[#f7f3e8] font-semibold">{item.method}</span>
+                      <span className="text-[#e7c86b] font-bold">{formatEur(item.sum)}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#2c2518]/80">
                 <button
@@ -278,8 +356,48 @@
                     </button>
                   </div>
 
-                  <div className="text-[11px] text-[#e7c86b] font-bold tabular-nums">
-                    {csvRows.length} ligne(s)
+                  <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                    <span className="text-[#e7c86b] font-bold">{csvRows.length} ligne(s)</span>
+                    {methodBreakdown.length > 0 && (
+                      <span className="text-[#9e947f] truncate">
+                        {methodBreakdown
+                          .slice(0, 3)
+                          .map((item) => `${item.method} • ${formatEur(item.sum)}`)
+                          .join(' / ')}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyExportDatePreset('30d', { todayIso, setCsvFromDate, setCsvToDate })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] hover:border-[#d4af37]/60 text-[11px] font-semibold text-[#e7c86b]"
+                    >
+                      30 derniers jours
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyExportDatePreset('month', { todayIso, setCsvFromDate, setCsvToDate })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] hover:border-[#d4af37]/60 text-[11px] font-semibold text-[#e7c86b]"
+                    >
+                      Mois en cours
+                    </button>
+                    {(csvFromDate || csvToDate) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyExportDatePreset('clear', { todayIso, setCsvFromDate, setCsvToDate })
+                        }
+                        className="px-2 py-1 rounded-lg bg-[#070708] border border-[#2c2518] text-[11px] text-[#9e947f] hover:text-[#f7f3e8]"
+                      >
+                        Effacer
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 gap-2">
@@ -342,10 +460,14 @@
                 <div className="space-y-2.5">
                   {visibleMonths.map((m) => {
                     const isCurrent = m.month === currentMonthKey;
+                    const hasDeltaPct = typeof m.deltaPct === 'number';
+                    const hasDeltaEur = typeof m.deltaEur === 'number';
+                    const isPositive = (m.deltaEur || 0) >= 0;
+
                     return (
                       <div key={m.month} className="space-y-1">
                         <div className="flex justify-between items-center text-xs tabular-nums gap-2">
-                          <span className="text-[#c7bea9] flex items-center gap-1.5">
+                          <span className="text-[#c7bea9] flex items-center gap-1.5 flex-wrap">
                             <span>{m.month}</span>
                             {isCurrent && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#231b0b] border border-[#d4af37]/40 text-[#e7c86b] font-semibold">
@@ -356,7 +478,20 @@
                               <span className="text-[#7a7160]">• {m.count}</span>
                             ) : null}
                           </span>
-                          <span className="font-bold text-[#e7c86b]">{formatEur(m.sum)}</span>
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            {hasDeltaEur && (
+                              <span
+                                className={`text-[10px] font-semibold ${
+                                  isPositive ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                              >
+                                {hasDeltaPct
+                                  ? `${m.deltaPct > 0 ? '+' : ''}${m.deltaPct} %`
+                                  : `${m.deltaEur > 0 ? '+' : ''}${formatEur(m.deltaEur)}`}
+                              </span>
+                            )}
+                            <span className="font-bold text-[#e7c86b]">{formatEur(m.sum)}</span>
+                          </span>
                         </div>
                         <div className="h-2 rounded-full bg-[#1a1814] overflow-hidden">
                           <div
