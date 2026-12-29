@@ -48,6 +48,7 @@
     <script type="text/babel" src="./js/icons.js"></script>
     <script type="text/babel" src="./js/wishlist.jsx"></script>
     <script type="text/babel" src="./js/taches.jsx"></script>
+    <script type="text/babel" src="./js/recompenses.jsx"></script>
     
     <script type="text/babel">
 
@@ -3444,103 +3445,33 @@
               )}
                 
               {/* ONGLET RÉCOMPENSES */}
-              {activeTab === 'rewards' && (
-                <div className="space-y-6">
-                  {isGoddess ? (
-                    <>
-                      <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-                        <SectionHeader icon={Icons.MinusCircle} iconClass="text-[#e5c158]" title="Retirer des points" />
-                        <form onSubmit={(e) => { e.preventDefault(); handleDeductPoints(effectivePointsDogId, pointsAdjust.amount, pointsAdjust.reason); setPointsAdjust((p) => ({ ...p, amount: '', reason: '' })); }} className="space-y-3">
-                          <div className="grid grid-cols-2 gap-2">
-                            <select value={effectivePointsDogId} onChange={(e) => setPointsAdjust({ ...pointsAdjust, dogId: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm">{myDogs.map((d) => <option key={d.id} value={d.id}>{d.username} ({d.points || 0} pts)</option>)}</select>
-                            <input type="number" min="1" required placeholder="Points à retirer" value={pointsAdjust.amount} onChange={(e) => setPointsAdjust({ ...pointsAdjust, amount: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                          </div>
-                          <input type="text" placeholder="Motif (optionnel)" value={pointsAdjust.reason} onChange={(e) => setPointsAdjust({ ...pointsAdjust, reason: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm" />
-                          <button type="submit" className="w-full py-2.5 rounded-xl bg-rose-950/80 border border-rose-800/60 text-rose-200 text-xs font-extrabold">Retirer les points</button>
-                        </form>
-                      </section>
-                      <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-                        <SectionHeader icon={Icons.Award} iconClass="text-[#e5c158]" title="Ajouter une récompense" />
-                        <form onSubmit={async (e) => { e.preventDefault(); const ok = await runSb(sb.from('rewards').insert({ goddess_id: goddessId, title: newReward.title, cost: Number(newReward.cost) || 50, description: newReward.description }), 'Récompense ajoutée.'); if (ok) { setNewReward({ title: '', cost: 100, description: '' }); loadAllData(false); } }} className="space-y-3">
-                          <div className="grid grid-cols-3 gap-2">
-                            <input type="text" required placeholder="Récompense" value={newReward.title} onChange={(e) => setNewReward({ ...newReward, title: e.target.value })} className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm" />
-                            <input type="number" min="1" required placeholder="Pts" value={newReward.cost} onChange={(e) => setNewReward({ ...newReward, cost: e.target.value })} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-sm" />
-                          </div>
-                          <input type="text" placeholder="Description" value={newReward.description} onChange={(e) => setNewReward({ ...newReward, description: e.target.value })} className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm" />
-                          <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold">Ajouter à la boutique</button>
-                        </form>
-                      </section>
-                      <section className="space-y-2.5">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">Catalogue ({rewards.length})</h3>
-                        {rewards.map((r) => (
-                          <div key={r.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between">
-                            <div><div className="font-semibold text-sm">{r.title} <span className="text-[#e7c86b] text-xs font-bold tabular-nums">({r.cost} pts)</span></div><div className="text-xs text-[#9e947f]">{r.description}</div></div>
-                            <button onClick={async () => { await runSb(sb.from('rewards').delete().eq('id', r.id)); loadAllData(false); }} className="p-2 text-[#9e947f] hover:text-rose-400"><Icons.Trash className="w-4 h-4" /></button>
-                          </div>
-                        ))}
-                      </section>
-                      <section className="space-y-2.5">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">Achats à valider ({pendingRedemptions.length})</h3>
-                        {pendingRedemptions.length === 0 ? <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">Aucun achat en attente.</div> : pendingRedemptions.map((rd) => {
-                          const dog = myDogs.find((u) => u.id === rd.dog_id);
-                          return (
-                            <div key={rd.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2">
-                              <div><div className="font-semibold text-sm">{rd.reward_title}</div><div className="text-xs text-[#9e947f]">{dog?.username} • {rd.cost} pts • {rd.date_label}</div></div>
-                              <div className="flex gap-1.5">
-                                <button onClick={async () => { const ok = await runSb(sb.from('reward_redemptions').update({ status: 'approved' }).eq('id', rd.id), 'Validée !'); if (!ok) return; notify(rd.dog_id, `Récompense "${rd.reward_title}" validée !`, 'reward', `rew-app-${rd.id}`).catch((e) => console.warn('NOTIFY_REW_ERR:', e)); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button>
-                                <button onClick={async () => { const { error } = await sb.rpc('reject_redemption', { p_redemption_id: rd.id }); if (error) return showToast('Erreur : ' + error.message); showToast('Refusée et remboursée.'); notify(rd.dog_id, `Récompense "${rd.reward_title}" refusée (remboursée).`, 'reward', `rew-rej-${rd.id}`).catch((e) => console.warn('NOTIFY_REW_ERR:', e)); loadAllData(false); }} className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold">Refuser</button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </section>
-                      <CollapsibleHistory title="Historique des récompenses" count={historyRedemptions.length} open={historyOpen.goddessRedemptions} onToggle={() => toggleHistory('goddessRedemptions')}>
-                        {historyRedemptions.length === 0 ? <p className="text-xs text-[#9e947f]">Aucun achat traité.</p> : historyRedemptions.map((rd) => {
-                          const dog = myDogs.find((u) => u.id === rd.dog_id);
-                          return (
-                            <div key={rd.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2">
-                              <div><div className="font-semibold text-sm">{rd.reward_title}</div><div className="text-xs text-[#9e947f]">{dog?.username} • {rd.cost} pts • {rd.date_label}</div></div>
-                              <span className={`text-xs font-bold ${rd.status === 'approved' ? 'text-emerald-400' : 'text-rose-400'}`}>{rd.status === 'approved' ? 'Validée' : 'Refusée'}</span>
-                            </div>
-                          );
-                        })}
-                      </CollapsibleHistory>
-                    </>
-                  ) : (
-                    <>
-                      <div className="p-5 rounded-3xl bg-gradient-to-r from-[#231b0b] to-[#111114] border border-[#d4af37]/45 flex items-center justify-between">
-                        <div><div className="text-xs text-[#e7c86b]">Votre solde disponible</div><div className="text-3xl font-extrabold gold-text mt-0.5 tabular-nums">{currentUser.points || 0} pts</div></div>
-                        <Icons.Award className="w-10 h-10 text-[#e7c86b]" />
-                      </div>
-                      <section className="space-y-3">
-                        <h2 className="font-editorial font-bold text-xl">Boutique des récompenses</h2>
-                        {rewards.map((r) => (
-                          <div key={r.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
-                            <div><div className="font-bold text-sm">{r.title}</div><div className="text-xs text-[#9e947f] mt-0.5">{r.description}</div><div className="text-xs text-[#e7c86b] font-bold mt-1 tabular-nums">{r.cost} pts</div></div>
-                            <button disabled={(currentUser.points || 0) < r.cost} onClick={() => handleBuyReward(r)} className="px-4 py-2 rounded-xl gold-btn disabled:opacity-40 text-xs font-extrabold shrink-0">Acheter</button>
-                          </div>
-                        ))}
-                      </section>
-                      <section className="space-y-2.5">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">Achats en attente ({pendingRedemptions.length})</h3>
-                        {pendingRedemptions.length === 0 ? <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">Aucun achat en attente.</div> : pendingRedemptions.map((rd) => (
-                          <div key={rd.id} className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between text-xs">
-                            <span>{rd.reward_title} ({rd.cost} pts)</span>
-                            <span className="text-[#e7c86b] font-semibold">En attente</span>
-                          </div>
-                        ))}
-                      </section>
-                      <CollapsibleHistory title="Historique de mes achats" count={historyRedemptions.length} open={historyOpen.dogRedemptions} onToggle={() => toggleHistory('dogRedemptions')}>
-                        {historyRedemptions.length === 0 ? <p className="text-xs text-[#9e947f]">Aucun achat passé.</p> : historyRedemptions.map((rd) => (
-                          <div key={rd.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between text-xs">
-                            <span>{rd.reward_title} ({rd.cost} pts) • {rd.date_label}</span>
-                            <span className={rd.status === 'approved' ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>{rd.status === 'approved' ? 'Validée' : 'Refusée & remboursée'}</span>
-                          </div>
-                        ))}
-                      </CollapsibleHistory>
-                    </>
-                  )}
-                </div>
+             {activeTab === 'rewards' && window.RewardsSection && (
+                <window.RewardsSection
+                  isGoddess={isGoddess}
+                  goddessId={goddessId}
+                  currentUser={currentUser}
+                  myDogs={myDogs}
+                  effectivePointsDogId={effectivePointsDogId}
+                  pointsAdjust={pointsAdjust}
+                  setPointsAdjust={setPointsAdjust}
+                  handleDeductPoints={handleDeductPoints}
+                  newReward={newReward}
+                  setNewReward={setNewReward}
+                  rewards={rewards}
+                  pendingRedemptions={pendingRedemptions}
+                  historyRedemptions={historyRedemptions}
+                  historyOpen={historyOpen}
+                  toggleHistory={toggleHistory}
+                  handleBuyReward={handleBuyReward}
+                  notify={notify}
+                  showToast={showToast}
+                  CollapsibleHistory={CollapsibleHistory}
+                  SectionHeader={SectionHeader}
+                  Icons={Icons}
+                  sb={sb}
+                  runSb={runSb}
+                  loadAllData={loadAllData}
+                />
               )}
 
               {/* ONGLET ROUE / PUNITIONS */}
