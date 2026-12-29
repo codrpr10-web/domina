@@ -161,29 +161,39 @@
     const I = Icons || window.Icons || {};
 
     return (
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#0b0b0d]/95 border-t border-[#2c2518] backdrop-blur-md ios-safe-bottom">
-        <div className="max-w-xl mx-auto px-1 py-1.5 grid grid-cols-5 gap-0.5">
+      <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#0b0b0d]/95 border-t border-[#2c2518] backdrop-blur-md ios-safe-bottom">
+        <div className="max-w-xl mx-auto grid grid-cols-6">
           {(navItems || []).map((item) => {
-            const IconComp = I[item.icon] || I.Sparkles;
+            const IconComp =
+              typeof item.icon === 'function'
+                ? item.icon
+                : I[item.icon] || I.Sparkles;
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
+                className={`relative py-2.5 px-0.5 flex flex-col items-center justify-center gap-1 transition ${
                   active
-                    ? 'text-[#f3e1a6] bg-[#1b1509] border border-[#d4af37]/40'
+                    ? 'text-[#f3e1a6]'
                     : 'text-[#8e8470] hover:text-[#e8e1d1]'
                 }`}
               >
-                {IconComp && <IconComp className="w-4 h-4 mb-0.5" />}
-                <span className="truncate max-w-full">{item.label}</span>
-                {item.badge > 0 && (
-                  <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-black flex items-center justify-center tabular-nums">
-                    {item.badge}
-                  </span>
+                {active && (
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-[#e7c86b]" />
                 )}
+                <div className="relative">
+                  {IconComp && <IconComp className="w-5 h-5" />}
+                  {item.badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-medium truncate max-w-full">
+                  {item.label}
+                </span>
               </button>
             );
           })}
