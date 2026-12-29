@@ -1,0 +1,546 @@
+(() => {
+  const { useMemo, useState } = window.React || React;
+
+  const TasksSection = ({
+    isGoddess,
+    myDogs = [],
+    newTask,
+    setNewTask,
+    daysOfWeek = [],
+    allDogsSelected,
+    toggleSelectAllDogs,
+    toggleDogSelection,
+    handleCreateTask,
+    taskTemplates = [],
+    getTemplateTargetDogs,
+    formatFrequency,
+    handleDeleteTaskTemplate,
+    randomRuleForm,
+    setRandomRuleForm,
+    handleCreateRandomTaskRule,
+    randomTaskRules = [],
+    evaluateRandomTasks,
+    visibleRandomTasks = [],
+    renderRandomTaskCard,
+    filteredGoddessTasks = [],
+    historyGoddessTasks = [],
+    activeDogTasks = [],
+    historyDogTasks = [],
+    taskDogFilter,
+    setTaskDogFilter,
+    taskStatusFilter,
+    setTaskStatusFilter,
+    renderGoddessTaskCard,
+    renderDogTaskCard,
+    CollapsibleHistory,
+    historyOpen,
+    toggleHistory,
+    SectionHeader,
+    Icons,
+    sb: sbProp,
+    runSb,
+    loadAllData,
+  }) => {
+    const [ruleFilterDog, setRuleFilterDog] = useState('all');
+    const sbClient = sbProp || window.sb;
+
+    const visibleRules = useMemo(() => {
+      if (ruleFilterDog === 'all') return taskTemplates;
+      return taskTemplates.filter((tpl) => {
+        const targets = typeof getTemplateTargetDogs === 'function'
+          ? getTemplateTargetDogs(tpl, myDogs)
+          : [];
+        return targets.some((d) => d.id === ruleFilterDog);
+      });
+    }, [taskTemplates, ruleFilterDog, getTemplateTargetDogs, myDogs]);
+
+    const RepeatIcon = Icons?.Repeat;
+    const ZapIcon = Icons?.Zap;
+    const ClockIcon = Icons?.Clock;
+    const TrashIcon = Icons?.Trash;
+
+    if (!isGoddess) {
+      return (
+        <div className="space-y-6">
+          {visibleRandomTasks.length > 0 && (
+            <section className="space-y-2.5">
+              <SectionHeader
+                icon={ZapIcon}
+                iconClass="text-[#e7c86b]"
+                title="Ordres surprises"
+                count={visibleRandomTasks.length}
+              />
+              <div className="space-y-2.5">
+                {visibleRandomTasks.map((item) => renderRandomTaskCard?.(item))}
+              </div>
+            </section>
+          )}
+
+          <SectionHeader
+            icon={ClockIcon}
+            iconClass="text-[#e5c158]"
+            title="Mes Tâches"
+            count={activeDogTasks.length}
+          />
+
+          {activeDogTasks.length === 0 ? (
+            <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
+              Aucune tâche pour le moment.
+            </div>
+          ) : (
+            activeDogTasks.map((inst) => renderDogTaskCard?.(inst, false))
+          )}
+
+          {CollapsibleHistory && (
+            <CollapsibleHistory
+              title="Historique des tâches"
+              count={historyDogTasks.length}
+              open={Boolean(historyOpen?.dogTasks)}
+              onToggle={() => toggleHistory?.('dogTasks')}
+              badgeClass="text-emerald-300"
+            >
+              {historyDogTasks.length === 0 ? (
+                <p className="text-xs text-[#9e947f]">Aucune tâche dans l&apos;historique.</p>
+              ) : (
+                historyDogTasks.map((inst) => renderDogTaskCard?.(inst, true))
+              )}
+            </CollapsibleHistory>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-6">
+        <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
+          <SectionHeader icon={RepeatIcon} iconClass="text-[#e5c158]" title="Créer une tâche" />
+          <form onSubmit={handleCreateTask} className="space-y-3">
+            <input
+              type="text"
+              required
+              placeholder="Titre (ex: Rapport du soir)"
+              value={newTask.title}
+              onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+              className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+            />
+            <textarea
+              rows="2"
+              placeholder="Consignes et preuve attendue"
+              value={newTask.description}
+              onChange={(e) => setNewTask({ ...newTask, description: e.target.value })}
+              className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+            />
+
+            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
+                  Assigner à
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleSelectAllDogs}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    allDogsSelected
+                      ? 'gold-btn border-transparent'
+                      : 'bg-[#111114] border-[#3d321c] text-[#e7c86b]'
+                  }`}
+                >
+                  {allDogsSelected ? 'Tous sélectionnés' : 'Tout sélectionner'}
+                </button>
+              </div>
+              {myDogs.length === 0 ? (
+                <div className="text-xs text-[#9e947f]">Aucun chien associé.</div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {myDogs.map((d) => {
+                    const checked = (newTask.assignedDogIds || []).includes(d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => toggleDogSelection?.(d.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition inline-flex items-center gap-1.5 ${
+                          checked
+                            ? 'gold-btn border-transparent'
+                            : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:border-[#d4af37]/50'
+                        }`}
+                      >
+                        <span>{checked ? '✓' : '+'}</span>
+                        <span>{d.username}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] text-[#9e947f] block mb-1">Heure limite</label>
+                <input
+                  type="time"
+                  value={newTask.deadlineTime}
+                  onChange={(e) => setNewTask({ ...newTask, deadlineTime: e.target.value })}
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-[#9e947f] block mb-1">Points gagnés</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={newTask.pointsReward}
+                  onChange={(e) => setNewTask({ ...newTask, pointsReward: e.target.value })}
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2.5">
+              <label className="text-xs font-bold text-[#e7c86b] block">Fréquence</label>
+              <select
+                value={newTask.frequency}
+                onChange={(e) => setNewTask({ ...newTask, frequency: e.target.value })}
+                className="w-full bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+              >
+                <option value="daily">Tous les jours</option>
+                <option value="weekly">Jours précis de la semaine</option>
+                <option value="interval">Tous les X jours</option>
+                <option value="monthly">Une fois par mois</option>
+                <option value="once">Une seule fois (aujourd&apos;hui)</option>
+              </select>
+
+              {newTask.frequency === 'weekly' && (
+                <div className="flex flex-wrap gap-1.5">
+                  {daysOfWeek.map((d) => {
+                    const active = (newTask.daysOfWeek || []).includes(d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() =>
+                          setNewTask((p) => ({
+                            ...p,
+                            daysOfWeek: active
+                              ? p.daysOfWeek.filter((x) => x !== d.id)
+                              : [...(p.daysOfWeek || []), d.id],
+                          }))
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                          active
+                            ? 'gold-btn border-transparent'
+                            : 'bg-[#111114] border-[#2c2518] text-[#9e947f]'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {newTask.frequency === 'interval' && (
+                <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
+                  <span>Tous les</span>
+                  <input
+                    type="number"
+                    min="2"
+                    max="90"
+                    value={newTask.intervalDays}
+                    onChange={(e) => setNewTask({ ...newTask, intervalDays: e.target.value })}
+                    className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
+                  />
+                  <span>jours</span>
+                </div>
+              )}
+
+              {newTask.frequency === 'monthly' && (
+                <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
+                  <span>Le</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="28"
+                    value={newTask.dayOfMonth}
+                    onChange={(e) => setNewTask({ ...newTask, dayOfMonth: e.target.value })}
+                    className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
+                  />
+                  <span>de chaque mois</span>
+                </div>
+              )}
+            </div>
+
+            <button type="submit" className="w-full py-3 rounded-xl gold-btn text-sm font-extrabold">
+              Publier la tâche
+            </button>
+          </form>
+        </section>
+
+        {taskTemplates.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
+                Règles configurées ({visibleRules.length})
+              </h3>
+              <select
+                value={ruleFilterDog}
+                onChange={(e) => setRuleFilterDog(e.target.value)}
+                className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1 text-xs"
+              >
+                <option value="all">Tous les chiens</option>
+                {myDogs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.username}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {visibleRules.map((tpl) => {
+              const targets = getTemplateTargetDogs?.(tpl, myDogs) || [];
+              const assignLabel =
+                targets.length === myDogs.length && myDogs.length > 1
+                  ? 'Tous les chiens'
+                  : targets.map((d) => d.username).join(', ') || 'Aucun chien';
+              return (
+                <div
+                  key={tpl.id}
+                  className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-[#f7f3e8] truncate">{tpl.title}</div>
+                    <div className="text-[11px] text-[#9e947f]">
+                      {formatFrequency?.(tpl)} • {tpl.deadline_time} • +{tpl.points_reward} pts •{' '}
+                      {assignLabel}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTaskTemplate?.(tpl)}
+                    className="p-2 rounded-lg text-[#9e947f] hover:text-rose-400 shrink-0"
+                  >
+                    {TrashIcon && <TrashIcon className="w-4 h-4" />}
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
+          <SectionHeader
+            icon={ZapIcon}
+            iconClass="text-[#e7c86b]"
+            title="Ordres surprises"
+            count={randomTaskRules.length}
+          />
+          <form onSubmit={handleCreateRandomTaskRule} className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={randomRuleForm.dog_id || myDogs[0]?.id || ''}
+                onChange={(e) => setRandomRuleForm((p) => ({ ...p, dog_id: e.target.value }))}
+                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+              >
+                {myDogs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.username}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                required
+                placeholder="Titre (ex: Photo immédiate)"
+                value={randomRuleForm.title}
+                onChange={(e) => setRandomRuleForm((p) => ({ ...p, title: e.target.value }))}
+                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+            <input
+              type="text"
+              placeholder="Consigne courte"
+              value={randomRuleForm.description}
+              onChange={(e) => setRandomRuleForm((p) => ({ ...p, description: e.target.value }))}
+              className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+            />
+            <div className="grid grid-cols-4 gap-2">
+              <div>
+                <label className="text-[10px] text-[#9e947f] block mb-1">Début</label>
+                <input
+                  type="time"
+                  value={randomRuleForm.window_start}
+                  onChange={(e) => setRandomRuleForm((p) => ({ ...p, window_start: e.target.value }))}
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-[#9e947f] block mb-1">Fin</label>
+                <input
+                  type="time"
+                  value={randomRuleForm.window_end}
+                  onChange={(e) => setRandomRuleForm((p) => ({ ...p, window_end: e.target.value }))}
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-[#9e947f] block mb-1">Durée (m)</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={randomRuleForm.duration_minutes}
+                  onChange={(e) =>
+                    setRandomRuleForm((p) => ({ ...p, duration_minutes: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-[#9e947f] block mb-1">Points</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={randomRuleForm.points_reward}
+                  onChange={(e) =>
+                    setRandomRuleForm((p) => ({ ...p, points_reward: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-[#c7bea9]">
+              <input
+                type="checkbox"
+                checked={randomRuleForm.require_proof}
+                onChange={(e) =>
+                  setRandomRuleForm((p) => ({ ...p, require_proof: e.target.checked }))
+                }
+                className="accent-[#d4af37]"
+              />
+              <span>Preuve photo obligatoire</span>
+            </label>
+            <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">
+              Ajouter l&apos;ordre surprise
+            </button>
+          </form>
+
+          {randomTaskRules.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-[#2c2518]">
+              {randomTaskRules.map((rule) => {
+                const dog = myDogs.find((d) => d.id === rule.dog_id);
+                return (
+                  <div
+                    key={rule.id}
+                    className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#f7f3e8] truncate">{rule.title}</div>
+                      <div className="text-[11px] text-[#9e947f]">
+                        {dog?.username || 'Chien'} • {rule.window_start}-{rule.window_end} •{' '}
+                        {rule.duration_minutes}m • +{rule.points_reward} pts
+                        {rule.require_proof ? ' • Photo' : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => evaluateRandomTasks?.({ forceTriggerRuleId: rule.id })}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[10px] font-bold"
+                      >
+                        Déclencher
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm('Supprimer cette règle surprise ?')) return;
+                          if (!sbClient || !runSb) return;
+                          await runSb(
+                            sbClient.from('random_task_rules').delete().eq('id', rule.id),
+                            'Règle supprimée.'
+                          );
+                          loadAllData?.(false);
+                        }}
+                        className="p-1.5 text-[#9e947f] hover:text-rose-400"
+                      >
+                        {TrashIcon && <TrashIcon className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {visibleRandomTasks.length > 0 && (
+          <section className="space-y-2.5">
+            <SectionHeader
+              icon={ZapIcon}
+              iconClass="text-[#e7c86b]"
+              title="Ordres surprises"
+              count={visibleRandomTasks.length}
+            />
+            <div className="space-y-2.5">
+              {visibleRandomTasks.map((item) => renderRandomTaskCard?.(item))}
+            </div>
+          </section>
+        )}
+
+        <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h3 className="font-editorial font-bold text-xl">
+              Tâches actives ({filteredGoddessTasks.length})
+            </h3>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={taskDogFilter}
+                onChange={(e) => setTaskDogFilter(e.target.value)}
+                className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs"
+              >
+                <option value="all">Tous</option>
+                {myDogs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.username}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={taskStatusFilter}
+                onChange={(e) => setTaskStatusFilter(e.target.value)}
+                className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b]"
+              >
+                <option value="all">Tous statuts</option>
+                <option value="todo">À faire</option>
+                <option value="submitted">Preuves à valider</option>
+                <option value="missed">Hors délai / Échec</option>
+                <option value="validated">Validées</option>
+              </select>
+            </div>
+          </div>
+          {filteredGoddessTasks.length === 0 ? (
+            <p className="text-xs text-[#9e947f]">Aucune tâche sur ce filtre.</p>
+          ) : (
+            filteredGoddessTasks.map((inst) => renderGoddessTaskCard?.(inst, false))
+          )}
+        </section>
+
+        {CollapsibleHistory && (
+          <CollapsibleHistory
+            title="Historique des tâches"
+            count={historyGoddessTasks.length}
+            open={Boolean(historyOpen?.goddessTasks)}
+            onToggle={() => toggleHistory?.('goddessTasks')}
+            badgeClass="text-emerald-300"
+          >
+            {historyGoddessTasks.length === 0 ? (
+              <p className="text-xs text-[#9e947f]">Aucune tâche dans l&apos;historique.</p>
+            ) : (
+              historyGoddessTasks.map((inst) => renderGoddessTaskCard?.(inst, true))
+            )}
+          </CollapsibleHistory>
+        )}
+      </div>
+    );
+  };
+
+  window.TasksSection = TasksSection;
+})();
