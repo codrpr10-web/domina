@@ -49,6 +49,7 @@
     <script type="text/babel" src="./js/wishlist.jsx"></script>
     <script type="text/babel" src="./js/taches.jsx"></script>
     <script type="text/babel" src="./js/recompenses.jsx"></script>
+    <script type="text/babel" src="./js/roue.jsx"></script>
     
     <script type="text/babel">
 
@@ -3474,93 +3475,41 @@
                 />
               )}
 
-              {/* ONGLET ROUE / PUNITIONS */}
-              {activeTab === 'wheel' && (
-                <div className="space-y-6">
-                  {isGoddess ? (
-                    <>
-                      <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-                        <SectionHeader icon={Icons.Disc} iconClass="text-[#e5c158]" title="Roue des Punitions" />
-                        {pendingSpins.length > 0 && <div className="p-3.5 rounded-2xl bg-[#1c1509] border border-[#d4af37]/50 text-xs text-[#f3e1a6]"><strong>{pendingSpins.length} tirage(s) en attente.</strong> Motif : {pendingSpins[0].reason}</div>}
-                        <div className="grid grid-cols-2 gap-2">
-                          <select value={activeWheel?.id || ''} onChange={(e) => selectWheel(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">{wheels.map((w) => <option key={w.id} value={w.id}>{w.name}{w.is_default ? ' (défaut)' : ''}</option>)}</select>
-                          <select value={effectiveWheelDogId} onChange={(e) => setWheelTargetDogId(e.target.value)} className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs">{myDogs.map((d) => <option key={d.id} value={d.id}>Pour {d.username}</option>)}</select>
-                        </div>
-                        {activeWheel && <PunishmentWheelSpinner wheel={activeWheel} disabled={!effectiveWheelDogId} buttonLabel="Lancer la roue (Déesse)" onResult={handleGoddessWheelResult} />}
-                      </section>
-                      <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-editorial font-bold text-xl">Gérer mes roues</h3>
-                          {activeWheel && !activeWheel.is_default && <button onClick={async () => { await sb.from('punishment_wheels').update({ is_default: false }).eq('goddess_id', goddessId); await sb.from('punishment_wheels').update({ is_default: true }).eq('id', activeWheel.id); showToast('Définie par défaut !'); loadAllData(false, undefined, activeWheel.id); }} className="text-xs px-3 py-1.5 rounded-lg bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] font-semibold">Par défaut</button>}
-                        </div>
-                        <form onSubmit={async (e) => { e.preventDefault(); if (!newWheelName.trim()) return; const { data, error } = await sb.from('punishment_wheels').insert({ goddess_id: goddessId, name: newWheelName.trim(), is_default: false, segments: [{ id: 'a', label: 'Option 1', color: '#0d0d10' }, { id: 'b', label: 'Option 2', color: '#d4af37' }] }).select().single(); if (error) return showToast('Erreur : ' + error.message); setNewWheelName(''); showToast('Roue créée !'); loadAllData(false, undefined, data.id); }} className="flex gap-2">
-                          <input type="text" placeholder="Nouvelle roue..." value={newWheelName} onChange={(e) => setNewWheelName(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                          <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold">Créer</button>
-                        </form>
-                        {activeWheel && (
-                          <div className="space-y-3 pt-2 border-t border-[#2c2518]">
-                            <form onSubmit={async (e) => { e.preventDefault(); if (!newSegment.label.trim()) return; const updated = [...(activeWheel.segments || []), { id: 's' + Date.now(), label: newSegment.label.trim(), color: newSegment.color }]; await runSb(sb.from('punishment_wheels').update({ segments: updated }).eq('id', activeWheel.id)); setNewSegment({ label: '', color: '#d4af37' }); loadAllData(false, undefined, activeWheel.id); }} className="flex gap-2">
-                              <input type="text" placeholder="Ajouter un segment..." value={newSegment.label} onChange={(e) => setNewSegment({ ...newSegment, label: e.target.value })} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                              <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold">+</button>
-                            </form>
-                            <div className="space-y-1.5">
-                              {(activeWheel.segments || []).map((seg) => (
-                                <div key={seg.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] text-sm">
-                                  <span>{seg.label}</span>
-                                  <button onClick={async () => { if (activeWheel.segments.length <= 2) return showToast('Minimum 2 segments.'); await runSb(sb.from('punishment_wheels').update({ segments: activeWheel.segments.filter((s) => s.id !== seg.id) }).eq('id', activeWheel.id)); loadAllData(false, undefined, activeWheel.id); }} className="text-[#9e947f] hover:text-rose-400"><Icons.Trash className="w-4 h-4" /></button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </section>
-                      <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
-                        <h3 className="font-editorial font-bold text-xl">Modèles de punitions</h3>
-                        <form onSubmit={handleAddPreset} className="flex gap-2">
-                          <input type="text" placeholder="Ex: Tribut 20€, Silence 24h..." value={newPresetLabel} onChange={(e) => setNewPresetLabel(e.target.value)} className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm" />
-                          <button type="submit" className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold">Ajouter</button>
-                        </form>
-                        {punishmentPresets.length === 0 ? <p className="text-xs text-[#9e947f]">Aucun modèle enregistré.</p> : (
-                          <div className="space-y-1.5">
-                            {punishmentPresets.map((pr) => (
-                              <div key={pr.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] text-sm">
-                                <span>{pr.label}</span>
-                                <button onClick={async () => { await runSb(sb.from('punishment_presets').delete().eq('id', pr.id)); loadAllData(false); }} className="text-[#9e947f] hover:text-rose-400"><Icons.Trash className="w-4 h-4" /></button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </section>
-                      <CollapsibleHistory title="Historique des punitions" count={visiblePunishments.length} open={historyOpen.goddessPunishments} onToggle={() => toggleHistory('goddessPunishments')} badgeClass="text-rose-300">
-                        {visiblePunishments.length === 0 ? <p className="text-xs text-[#9e947f]">Aucune punition enregistrée.</p> : visiblePunishments.map((log) => {
-                          const dog = myDogs.find((u) => u.id === log.dog_id);
-                          return (
-                            <div key={log.id} className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs">
-                              <div className="min-w-0"><div className="font-bold text-rose-300">{log.result}</div><div className="text-[#9e947f]">{dog?.username} • {log.reason} • {log.date_label}</div></div>
-                              {log.status === 'validated' ? <span className="text-emerald-400 font-bold shrink-0">Validée</span> : <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'validated' }).eq('id', log.id), 'Punition validée !'); if (!ok) return; notify(log.dog_id, `Punition "${log.result}" validée par la Déesse.`, 'punishment', `pun-val-${log.id}`).catch((e) => console.warn('NOTIFY_PUN_ERR:', e)); loadAllData(false); }} className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold shrink-0">Valider</button>}
-                            </div>
-                          );
-                        })}
-                      </CollapsibleHistory>
-                    </>
-                  ) : (
-                    <section className="space-y-3">
-                      <SectionHeader icon={Icons.Shield} iconClass="text-rose-400" title="Punitions sur votre profil" count={visiblePunishments.length} />
-                      <p className="text-xs text-[#9e947f]">La roue est lancée uniquement par la Déesse. Vos punitions attribuées apparaissent ici.</p>
-                      {visiblePunishments.length === 0 ? <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">Aucune punition enregistrée.</div> : visiblePunishments.map((log) => (
-                        <div key={log.id} className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <div><div className="font-bold text-sm text-rose-300">{log.result}</div><div className="text-xs text-[#9e947f] mt-0.5">{log.reason} • {log.date_label}</div></div>
-                            <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${log.status === 'validated' ? 'bg-emerald-950/70 text-emerald-300' : log.status === 'dog_done' ? 'bg-[#1f190c] text-[#e7c86b]' : 'bg-rose-950/70 text-rose-200'}`}>{log.status === 'validated' ? 'Validée' : log.status === 'dog_done' ? 'Attente Déesse' : 'En cours'}</span>
-                          </div>
-                          {log.status !== 'validated' && log.status !== 'dog_done' && (
-                            <button onClick={async () => { const ok = await runSb(sb.from('punishment_logs').update({ status: 'dog_done' }).eq('id', log.id), 'Punition déclarée effectuée.'); if (!ok) return; notify(goddessId, `${currentUser.username} a déclaré avoir effectué la punition "${log.result}".`, 'punishment', `pun-done-${log.id}`).catch((e) => console.warn('NOTIFY_PUN_ERR:', e)); loadAllData(false); }} className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">Marquer comme effectuée</button>
-                          )}
-                        </div>
-                      ))}
-                    </section>
-                  )}
-                </div>
+             {/* ONGLET ROUE / PUNITIONS */}
+              {activeTab === 'wheel' && window.WheelSection && (
+                <window.WheelSection
+                  isGoddess={isGoddess}
+                  goddessId={goddessId}
+                  currentUser={currentUser}
+                  myDogs={myDogs}
+                  wheels={wheels}
+                  activeWheel={activeWheel}
+                  selectWheel={selectWheel}
+                  effectiveWheelDogId={effectiveWheelDogId}
+                  setWheelTargetDogId={setWheelTargetDogId}
+                  pendingSpins={pendingSpins}
+                  PunishmentWheelSpinner={PunishmentWheelSpinner}
+                  handleGoddessWheelResult={handleGoddessWheelResult}
+                  newWheelName={newWheelName}
+                  setNewWheelName={setNewWheelName}
+                  newSegment={newSegment}
+                  setNewSegment={setNewSegment}
+                  newPresetLabel={newPresetLabel}
+                  setNewPresetLabel={setNewPresetLabel}
+                  handleAddPreset={handleAddPreset}
+                  punishmentPresets={punishmentPresets}
+                  visiblePunishments={visiblePunishments}
+                  historyOpen={historyOpen}
+                  toggleHistory={toggleHistory}
+                  notify={notify}
+                  showToast={showToast}
+                  CollapsibleHistory={CollapsibleHistory}
+                  SectionHeader={SectionHeader}
+                  Icons={Icons}
+                  sb={sb}
+                  runSb={runSb}
+                  loadAllData={loadAllData}
+                />
               )}
 
               {/* ONGLET ESPACE DÉESSE */}
