@@ -14,6 +14,7 @@
       priorityDogFilter = 'all',
       setPriorityDogFilter,
       missedPendingDecisions = [],
+      pendingSurpriseDecisions = [],
       pendingReviewsCount = 0,
       pendingPunishmentsToValidate = [],
       pendingRedemptions = [],
@@ -23,6 +24,8 @@
       openProofLightbox,
       openPenaltyModal,
       handleValidateTaskProof,
+      handleValidateRandomInstance,
+      openRandomPenaltyModal,
       copyInviteCode,
       sanctionDogFilter = 'all',
       setSanctionDogFilter,
@@ -50,6 +53,7 @@
     const queue = Array.isArray(priorityQueue) ? priorityQueue : [];
     const filteredQueue = Array.isArray(filteredPriorityQueue) ? filteredPriorityQueue : [];
     const missedList = Array.isArray(missedPendingDecisions) ? missedPendingDecisions : [];
+    const surpriseList = Array.isArray(pendingSurpriseDecisions) ? pendingSurpriseDecisions : [];
     const punishmentsList = Array.isArray(pendingPunishmentsToValidate)
       ? pendingPunishmentsToValidate
       : [];
@@ -101,6 +105,10 @@
       missed: {
         label: 'Hors délai',
         cls: 'bg-rose-950/80 border-rose-700/50 text-rose-200',
+      },
+      surprise: {
+        label: 'Surprise',
+        cls: 'bg-amber-950/80 border-amber-600/50 text-amber-200',
       },
       proof: {
         label: 'Preuve',
@@ -197,6 +205,7 @@
             >
               <option value="all">Tous types ({queue.length})</option>
               <option value="missed">Hors délai ({missedList.length})</option>
+              <option value="surprise">Ordres surprises ({surpriseList.length})</option>
               <option value="proof">Preuves photo ({pendingReviewsCount})</option>
               <option value="punishment">Punitions ({punishmentsList.length})</option>
               <option value="reward">Achats ({redemptionsList.length})</option>
@@ -278,6 +287,44 @@
                         <button
                           type="button"
                           onClick={() => openPenaltyModal && openPenaltyModal(item.raw, 'missed')}
+                          className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold"
+                        >
+                          Choisir sanction
+                        </button>
+                      )}
+
+                      {item.kind === 'surprise' && item.raw && item.raw.status === 'submitted' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleValidateRandomInstance &&
+                              handleValidateRandomInstance(item.raw, 'validated')
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
+                          >
+                            Valider
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openRandomPenaltyModal &&
+                              openRandomPenaltyModal(item.raw, 'reject')
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
+                          >
+                            Refuser
+                          </button>
+                        </>
+                      )}
+
+                      {item.kind === 'surprise' && item.raw && item.raw.status === 'expired' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openRandomPenaltyModal &&
+                            openRandomPenaltyModal(item.raw, 'expired')
+                          }
                           className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold"
                         >
                           Choisir sanction
