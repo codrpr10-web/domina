@@ -1,13 +1,20 @@
-const { SUPABASE_URL, SUPABASE_KEY } = window.REGENCE_CONFIG || {};
+(() => {
+  const cfg = window.REGENCE_CONFIG || {};
+  const supabaseUrl = cfg.SUPABASE_URL || '';
+  const supabaseKey = cfg.SUPABASE_KEY || '';
 
-const isConfigured = Boolean(
-  SUPABASE_URL &&
-  SUPABASE_KEY &&
-  SUPABASE_URL.startsWith('http') &&
-  !SUPABASE_URL.includes('COLLEZ_VOTRE')
-);
+  const isConfigured = Boolean(
+    supabaseUrl &&
+    supabaseKey &&
+    supabaseUrl.startsWith('http') &&
+    !supabaseUrl.includes('COLLEZ_VOTRE')
+  );
 
-const sb = isConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+  const sb =
+    isConfigured && window.supabase
+      ? window.supabase.createClient(supabaseUrl, supabaseKey)
+      : null;
 
-window.isConfigured = isConfigured;
-window.sb = sb;
+  window.isConfigured = isConfigured;
+  window.sb = sb;
+})();
