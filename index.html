@@ -275,52 +275,6 @@
       reader.readAsDataURL(file);
     });
 
-    function SectionHeader({ icon: Icon, iconClass = 'text-[#e5c158]', title, count, right }) {
-      return (
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-editorial font-bold text-xl tracking-wide flex items-center gap-2.5 text-[#f7f3e8]">
-            <span className="w-7 h-7 rounded-lg bg-[#111114] border border-[#4a3b1b] flex items-center justify-center shrink-0">
-              <Icon className={`w-4 h-4 ${iconClass}`} />
-            </span>
-            <span>{title}</span>
-            {typeof count === 'number' && <span className="font-sans text-xs font-semibold text-[#9e947f] tabular-nums">({count})</span>}
-          </h2>
-          {right}
-        </div>
-      );
-    }
-
-    function CollapsibleHistory({ title, count, open, onToggle, children, badgeClass = 'text-[#e7c86b]' }) {
-      return (
-        <section className="rounded-2xl bg-[#111114] border border-[#2c2518] overflow-hidden">
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-expanded={open}
-            className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#16161b] transition"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-editorial font-bold text-xl text-[#f7f3e8] truncate">{title}</span>
-              {typeof count === 'number' && (
-                <span className={`text-xs font-bold tabular-nums px-2 py-0.5 rounded-full bg-[#070708] border border-[#3d321c] ${badgeClass}`}>
-                  {count}
-                </span>
-              )}
-            </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e7c86b] shrink-0">
-              <span>{open ? 'Masquer' : 'Déployer'}</span>
-              <Icons.ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} />
-            </span>
-          </button>
-          {open && (
-            <div className="px-4 pb-4 pt-2 border-t border-[#2c2518] space-y-2.5">
-              {children}
-            </div>
-          )}
-        </section>
-      );
-    }
-
     function App() {
       const [loading, setLoading] = useState(true);
       const [refreshing, setRefreshing] = useState(false);
