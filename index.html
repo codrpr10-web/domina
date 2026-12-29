@@ -2026,16 +2026,33 @@
         showToast('Reçu CSV téléchargé.');
       };
 
-      const priorityQueue = useMemo(() => {
-        if (!isGoddess) return [];
-        const items = [];
-        missedPendingDecisions.forEach((inst) => items.push({ id: `missed_${inst.id}`, kind: 'missed', priority: 1, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Hors délai • ${inst.date_label} (limite ${inst.deadline_time})`, raw: inst }));
-        visibleTasks.filter((t) => t.status === 'submitted').forEach((inst) => items.push({ id: `proof_${inst.id}`, kind: 'proof', priority: 2, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Preuve photo • ${inst.date_label} • +${inst.points_snapshot} pts`, raw: inst }));
-        pendingPunishmentsToValidate.forEach((log) => items.push({ id: `pun_${log.id}`, kind: 'punishment', priority: 3, dogId: log.dog_id, dogName: myDogs.find((d) => d.id === log.dog_id)?.username || 'Chien', title: log.result, subtitle: log.status === 'dog_done' ? 'Punition déclarée faite' : 'Punition en cours', raw: log }));
-        pendingRedemptions.forEach((rd) => items.push({ id: `rew_${rd.id}`, kind: 'reward', priority: 4, dogId: rd.dog_id, dogName: myDogs.find((d) => d.id === rd.dog_id)?.username || 'Chien', title: rd.reward_title, subtitle: `Achat boutique • ${rd.cost} pts • ${rd.date_label}`, raw: rd }));
-        pendingPaymentsList.forEach((p) => items.push({ id: `pay_${p.id}`, kind: 'payment', priority: 5, dogId: p.dog_id || '__other__', dogName: myDogs.find((d) => d.id === p.dog_id)?.username || p.payer_name || 'Autre', title: `${p.amount} € via ${p.method}`, subtitle: `Tribut en attente • ${p.note || 'Tribut'}`, raw: p }));
-        return items.sort((a, b) => a.priority - b.priority);
-      }, [isGoddess, missedPendingDecisions, visibleTasks, pendingPunishmentsToValidate, pendingRedemptions, pendingPaymentsList, myDogs]);
+     const priorityQueue = useMemo(() => {
+  if (!isGoddess) return [];
+  const items = [];
+  missedPendingDecisions.forEach((inst) => items.push({ id: `missed_${inst.id}`, kind: 'missed', priority: 1, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Hors délai • ${inst.date_label} (limite ${inst.deadline_time})`, raw: inst }));
+  pendingRandomForGoddess.forEach((inst) => {
+    const isExpired = inst.status === 'expired' || (inst.status === 'active' && new Date(inst.expires_at).getTime() <= nowMs);
+    items.push({
+      id: `rnd_${inst.id}`,
+      kind: 'surprise',
+      priority: 1,
+      dogId: inst.dog_id,
+      dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien',
+      title: inst.title,
+      subtitle: inst.status === 'submitted'
+        ? `Ordre surprise • Preuve à valider • +${inst.points_reward || 0} pts`
+        : isExpired
+          ? 'Ordre surprise • Expiré (sanction)'
+          : `Ordre surprise • En cours • +${inst.points_reward || 0} pts`,
+      raw: inst,
+    });
+  });
+  visibleTasks.filter((t) => t.status === 'submitted').forEach((inst) => items.push({ id: `proof_${inst.id}`, kind: 'proof', priority: 2, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Preuve photo • ${inst.date_label} • +${inst.points_snapshot} pts`, raw: inst }));
+  pendingPunishmentsToValidate.forEach((log) => items.push({ id: `pun_${log.id}`, kind: 'punishment', priority: 3, dogId: log.dog_id, dogName: myDogs.find((d) => d.id === log.dog_id)?.username || 'Chien', title: log.result, subtitle: log.status === 'dog_done' ? 'Punition déclarée faite' : 'Punition en cours', raw: log }));
+  pendingRedemptions.forEach((rd) => items.push({ id: `rew_${rd.id}`, kind: 'reward', priority: 4, dogId: rd.dog_id, dogName: myDogs.find((d) => d.id === rd.dog_id)?.username || 'Chien', title: rd.reward_title, subtitle: `Achat boutique • ${rd.cost} pts • ${rd.date_label}`, raw: rd }));
+  pendingPaymentsList.forEach((p) => items.push({ id: `pay_${p.id}`, kind: 'payment', priority: 5, dogId: p.dog_id || '__other__', dogName: myDogs.find((d) => d.id === p.dog_id)?.username || p.payer_name || 'Autre', title: `${p.amount} € via ${p.method}`, subtitle: `Tribut en attente • ${p.note || 'Tribut'}`, raw: p }));
+  return items.sort((a, b) => a.priority - b.priority);
+}, [isGoddess, missedPendingDecisions, pendingRandomForGoddess, nowMs, visibleTasks, pendingPunishmentsToValidate, pendingRedemptions, pendingPaymentsList, myDogs]);
 
       const filteredPriorityQueue = useMemo(() => {
         return priorityQueue.filter((item) => {
@@ -3069,6 +3086,9 @@
                   sanctionStats={sanctionStats}
                   openRemoveDogModal={openRemoveDogModal}
                   notify={notify}
+                  pendingSurpriseDecisions={pendingRandomForGoddess}
+                  handleValidateRandomInstance={handleValidateRandomInstance}
+                  openRandomPenaltyModal={openRandomPenaltyModal}
                   showToast={showToast}
                   SectionHeader={SectionHeader}
                   Icons={Icons}
