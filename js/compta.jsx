@@ -1,4 +1,6 @@
 (function () {
+  const { useState } = window.React || React;
+
   function ComptaSection(props) {
     const {
       isGoddess,
@@ -33,6 +35,8 @@
       runSb,
       loadAllData,
     } = props || {};
+
+    const [showExportModal, setShowExportModal] = useState(false);
 
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
@@ -103,58 +107,98 @@
               </div>
             </div>
 
-            <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-editorial font-bold text-xl flex items-center gap-2">
-                  {DownloadIcon ? <DownloadIcon className="w-4 h-4 text-[#e5c158]" /> : null}
-                  Export CSV comptable
-                </h3>
-                <span className="text-[11px] text-[#e7c86b] font-bold tabular-nums">
-                  {csvRows.length} ligne(s)
-                </span>
+            <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#f7f3e8]">Comptabilité</div>
+                <div className="text-xs text-[#9e947f] tabular-nums">
+                  {csvRows.length} ligne(s) prête(s) à l’export
+                </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <select
-                  value={csvDogFilter}
-                  onChange={(e) => setCsvDogFilter && setCsvDogFilter(e.target.value)}
-                  className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
-                >
-                  <option value="all">Tous les payeurs</option>
-                  {dogs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.username}
-                    </option>
-                  ))}
-                  <option value="__other__">Tous les externes</option>
-                  {externals.map((ext) => (
-                    <option key={ext.id} value={ext.id}>
-                      Externe : {ext.username}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={csvFromDate}
-                  onChange={(e) => setCsvFromDate && setCsvFromDate(e.target.value)}
-                  className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
-                />
-                <input
-                  type="date"
-                  value={csvToDate}
-                  onChange={(e) => setCsvToDate && setCsvToDate(e.target.value)}
-                  className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
-                />
-              </div>
-
               <button
                 type="button"
-                onClick={() => handleExportPaymentsCsv && handleExportPaymentsCsv()}
-                className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                onClick={() => setShowExportModal(true)}
+                className="px-4 py-2.5 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
               >
-                Exporter les tributs validés (.csv)
+                {DownloadIcon ? <DownloadIcon className="w-4 h-4" /> : null}
+                Export comptabilités
               </button>
             </section>
+
+            {showExportModal && (
+              <div
+                className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+                onClick={() => setShowExportModal(false)}
+              >
+                <div
+                  className="w-full max-w-md p-5 rounded-2xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-editorial font-bold text-xl flex items-center gap-2">
+                      {DownloadIcon ? <DownloadIcon className="w-4 h-4 text-[#e5c158]" /> : null}
+                      Export CSV comptable
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowExportModal(false)}
+                      className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                    >
+                      Fermer
+                    </button>
+                  </div>
+
+                  <div className="text-[11px] text-[#e7c86b] font-bold tabular-nums">
+                    {csvRows.length} ligne(s)
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <select
+                      value={csvDogFilter}
+                      onChange={(e) => setCsvDogFilter && setCsvDogFilter(e.target.value)}
+                      className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                    >
+                      <option value="all">Tous les payeurs</option>
+                      {dogs.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.username}
+                        </option>
+                      ))}
+                      <option value="__other__">Tous les externes</option>
+                      {externals.map((ext) => (
+                        <option key={ext.id} value={ext.id}>
+                          Externe : {ext.username}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="date"
+                      value={csvFromDate}
+                      onChange={(e) => setCsvFromDate && setCsvFromDate(e.target.value)}
+                      className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="date"
+                      value={csvToDate}
+                      onChange={(e) => setCsvToDate && setCsvToDate(e.target.value)}
+                      className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof handleExportPaymentsCsv === 'function') {
+                        handleExportPaymentsCsv();
+                      }
+                      setShowExportModal(false);
+                    }}
+                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                  >
+                    Exporter les tributs validés (.csv)
+                  </button>
+                </div>
+              </div>
+            )}
 
             {byMonth.length > 0 && (
               <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
@@ -356,8 +400,6 @@
             </button>
           </form>
         </section>
-
-        
 
         <section className="space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
