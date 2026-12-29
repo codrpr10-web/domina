@@ -128,6 +128,8 @@
       },
     };
 
+    const nowMs = Date.now();
+
     return (
       <div className="space-y-6">
         <div className="p-5 rounded-3xl bg-gradient-to-br from-[#261d09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/50 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
@@ -241,6 +243,13 @@
                   item.raw &&
                   taskBusyMap[item.raw.id] === 'validating';
 
+                const isSurpriseExpired =
+                  item.kind === 'surprise' &&
+                  item.raw &&
+                  item.raw.status !== 'submitted' &&
+                  (item.raw.status === 'expired' ||
+                    (item.raw.expires_at && new Date(item.raw.expires_at).getTime() <= nowMs));
+
                 return (
                   <div
                     key={item.id}
@@ -318,7 +327,7 @@
                         </>
                       )}
 
-                      {item.kind === 'surprise' && item.raw && item.raw.status === 'expired' && (
+                      {isSurpriseExpired && (
                         <button
                           type="button"
                           onClick={() =>
