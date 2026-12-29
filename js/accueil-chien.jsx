@@ -184,8 +184,7 @@
           )}
         </section>
 
-        {typeof renderDogJournalSection === 'function' && renderDogJournalSection()}
-
+      
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
