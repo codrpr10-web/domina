@@ -47,9 +47,10 @@
     const visibleRules = useMemo(() => {
       if (ruleFilterDog === 'all') return taskTemplates;
       return taskTemplates.filter((tpl) => {
-        const targets = typeof getTemplateTargetDogs === 'function'
-          ? getTemplateTargetDogs(tpl, myDogs)
-          : [];
+        const targets =
+          typeof getTemplateTargetDogs === 'function'
+            ? getTemplateTargetDogs(tpl, myDogs)
+            : [];
         return targets.some((d) => d.id === ruleFilterDog);
       });
     }, [taskTemplates, ruleFilterDog, getTemplateTargetDogs, myDogs]);
@@ -59,29 +60,32 @@
     const ClockIcon = Icons?.Clock;
     const TrashIcon = Icons?.Trash;
 
+    const renderSectionHeader = (props) =>
+      typeof SectionHeader === 'function' ? <SectionHeader {...props} /> : null;
+
     if (!isGoddess) {
       return (
         <div className="space-y-6">
           {visibleRandomTasks.length > 0 && (
             <section className="space-y-2.5">
-              <SectionHeader
-                icon={ZapIcon}
-                iconClass="text-[#e7c86b]"
-                title="Ordres surprises"
-                count={visibleRandomTasks.length}
-              />
+              {renderSectionHeader({
+                icon: ZapIcon,
+                iconClass: 'text-[#e7c86b]',
+                title: 'Ordres surprises',
+                count: visibleRandomTasks.length,
+              })}
               <div className="space-y-2.5">
                 {visibleRandomTasks.map((item) => renderRandomTaskCard?.(item))}
               </div>
             </section>
           )}
 
-          <SectionHeader
-            icon={ClockIcon}
-            iconClass="text-[#e5c158]"
-            title="Mes Tâches"
-            count={activeDogTasks.length}
-          />
+          {renderSectionHeader({
+            icon: ClockIcon,
+            iconClass: 'text-[#e5c158]',
+            title: 'Mes Tâches',
+            count: activeDogTasks.length,
+          })}
 
           {activeDogTasks.length === 0 ? (
             <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
@@ -110,24 +114,30 @@
       );
     }
 
+    const currentFreq = newTask?.frequency || 'daily';
+
     return (
       <div className="space-y-6">
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-          <SectionHeader icon={RepeatIcon} iconClass="text-[#e5c158]" title="Créer une tâche" />
+          {renderSectionHeader({
+            icon: RepeatIcon,
+            iconClass: 'text-[#e5c158]',
+            title: 'Créer une tâche',
+          })}
           <form onSubmit={handleCreateTask} className="space-y-3">
             <input
               type="text"
               required
               placeholder="Titre (ex: Rapport du soir)"
-              value={newTask.title}
-              onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+              value={newTask?.title || ''}
+              onChange={(e) => setNewTask?.((p) => ({ ...(p || {}), title: e.target.value }))}
               className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
             />
             <textarea
               rows="2"
               placeholder="Consignes et preuve attendue"
-              value={newTask.description}
-              onChange={(e) => setNewTask({ ...newTask, description: e.target.value })}
+              value={newTask?.description || ''}
+              onChange={(e) => setNewTask?.((p) => ({ ...(p || {}), description: e.target.value }))}
               className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
             />
 
@@ -153,7 +163,7 @@
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {myDogs.map((d) => {
-                    const checked = (newTask.assignedDogIds || []).includes(d.id);
+                    const checked = (newTask?.assignedDogIds || []).includes(d.id);
                     return (
                       <button
                         key={d.id}
@@ -179,8 +189,10 @@
                 <label className="text-[11px] text-[#9e947f] block mb-1">Heure limite</label>
                 <input
                   type="time"
-                  value={newTask.deadlineTime}
-                  onChange={(e) => setNewTask({ ...newTask, deadlineTime: e.target.value })}
+                  value={newTask?.deadlineTime || '18:00'}
+                  onChange={(e) =>
+                    setNewTask?.((p) => ({ ...(p || {}), deadlineTime: e.target.value }))
+                  }
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
                 />
               </div>
@@ -189,8 +201,10 @@
                 <input
                   type="number"
                   min="1"
-                  value={newTask.pointsReward}
-                  onChange={(e) => setNewTask({ ...newTask, pointsReward: e.target.value })}
+                  value={newTask?.pointsReward ?? 25}
+                  onChange={(e) =>
+                    setNewTask?.((p) => ({ ...(p || {}), pointsReward: e.target.value }))
+                  }
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
                 />
               </div>
@@ -199,8 +213,10 @@
             <div className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2.5">
               <label className="text-xs font-bold text-[#e7c86b] block">Fréquence</label>
               <select
-                value={newTask.frequency}
-                onChange={(e) => setNewTask({ ...newTask, frequency: e.target.value })}
+                value={currentFreq}
+                onChange={(e) =>
+                  setNewTask?.((p) => ({ ...(p || {}), frequency: e.target.value }))
+                }
                 className="w-full bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
               >
                 <option value="daily">Tous les jours</option>
@@ -210,21 +226,25 @@
                 <option value="once">Une seule fois (aujourd&apos;hui)</option>
               </select>
 
-              {newTask.frequency === 'weekly' && (
+              {currentFreq === 'weekly' && (
                 <div className="flex flex-wrap gap-1.5">
                   {daysOfWeek.map((d) => {
-                    const active = (newTask.daysOfWeek || []).includes(d.id);
+                    const active = (newTask?.daysOfWeek || []).includes(d.id);
                     return (
                       <button
                         key={d.id}
                         type="button"
                         onClick={() =>
-                          setNewTask((p) => ({
-                            ...p,
-                            daysOfWeek: active
-                              ? p.daysOfWeek.filter((x) => x !== d.id)
-                              : [...(p.daysOfWeek || []), d.id],
-                          }))
+                          setNewTask?.((p) => {
+                            const prev = p || {};
+                            const days = prev.daysOfWeek || [];
+                            return {
+                              ...prev,
+                              daysOfWeek: active
+                                ? days.filter((x) => x !== d.id)
+                                : [...days, d.id],
+                            };
+                          })
                         }
                         className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
                           active
@@ -239,30 +259,34 @@
                 </div>
               )}
 
-              {newTask.frequency === 'interval' && (
+              {currentFreq === 'interval' && (
                 <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
                   <span>Tous les</span>
                   <input
                     type="number"
                     min="2"
                     max="90"
-                    value={newTask.intervalDays}
-                    onChange={(e) => setNewTask({ ...newTask, intervalDays: e.target.value })}
+                    value={newTask?.intervalDays ?? 3}
+                    onChange={(e) =>
+                      setNewTask?.((p) => ({ ...(p || {}), intervalDays: e.target.value }))
+                    }
                     className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
                   />
                   <span>jours</span>
                 </div>
               )}
 
-              {newTask.frequency === 'monthly' && (
+              {currentFreq === 'monthly' && (
                 <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
                   <span>Le</span>
                   <input
                     type="number"
                     min="1"
                     max="28"
-                    value={newTask.dayOfMonth}
-                    onChange={(e) => setNewTask({ ...newTask, dayOfMonth: e.target.value })}
+                    value={newTask?.dayOfMonth ?? 18}
+                    onChange={(e) =>
+                      setNewTask?.((p) => ({ ...(p || {}), dayOfMonth: e.target.value }))
+                    }
                     className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
                   />
                   <span>de chaque mois</span>
@@ -328,18 +352,21 @@
         )}
 
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-          <SectionHeader
-            icon={ZapIcon}
-            iconClass="text-[#e7c86b]"
-            title="Ordres surprises"
-            count={randomTaskRules.length}
-          />
+          {renderSectionHeader({
+            icon: ZapIcon,
+            iconClass: 'text-[#e7c86b]',
+            title: 'Ordres surprises',
+            count: randomTaskRules.length,
+          })}
           <form onSubmit={handleCreateRandomTaskRule} className="space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
               <select
-                value={randomRuleForm.dog_id || myDogs[0]?.id || ''}
-                onChange={(e) => setRandomRuleForm((p) => ({ ...p, dog_id: e.target.value }))}
-                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                disabled={myDogs.length === 0}
+                value={randomRuleForm?.dog_id || myDogs[0]?.id || ''}
+                onChange={(e) =>
+                  setRandomRuleForm?.((p) => ({ ...(p || {}), dog_id: e.target.value }))
+                }
+                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs disabled:opacity-50"
               >
                 {myDogs.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -351,16 +378,20 @@
                 type="text"
                 required
                 placeholder="Titre (ex: Photo immédiate)"
-                value={randomRuleForm.title}
-                onChange={(e) => setRandomRuleForm((p) => ({ ...p, title: e.target.value }))}
+                value={randomRuleForm?.title || ''}
+                onChange={(e) =>
+                  setRandomRuleForm?.((p) => ({ ...(p || {}), title: e.target.value }))
+                }
                 className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
               />
             </div>
             <input
               type="text"
               placeholder="Consigne courte"
-              value={randomRuleForm.description}
-              onChange={(e) => setRandomRuleForm((p) => ({ ...p, description: e.target.value }))}
+              value={randomRuleForm?.description || ''}
+              onChange={(e) =>
+                setRandomRuleForm?.((p) => ({ ...(p || {}), description: e.target.value }))
+              }
               className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
             />
             <div className="grid grid-cols-4 gap-2">
@@ -368,8 +399,10 @@
                 <label className="text-[10px] text-[#9e947f] block mb-1">Début</label>
                 <input
                   type="time"
-                  value={randomRuleForm.window_start}
-                  onChange={(e) => setRandomRuleForm((p) => ({ ...p, window_start: e.target.value }))}
+                  value={randomRuleForm?.window_start || '09:00'}
+                  onChange={(e) =>
+                    setRandomRuleForm?.((p) => ({ ...(p || {}), window_start: e.target.value }))
+                  }
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
                 />
               </div>
@@ -377,8 +410,10 @@
                 <label className="text-[10px] text-[#9e947f] block mb-1">Fin</label>
                 <input
                   type="time"
-                  value={randomRuleForm.window_end}
-                  onChange={(e) => setRandomRuleForm((p) => ({ ...p, window_end: e.target.value }))}
+                  value={randomRuleForm?.window_end || '21:00'}
+                  onChange={(e) =>
+                    setRandomRuleForm?.((p) => ({ ...(p || {}), window_end: e.target.value }))
+                  }
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
                 />
               </div>
@@ -387,9 +422,9 @@
                 <input
                   type="number"
                   min="1"
-                  value={randomRuleForm.duration_minutes}
+                  value={randomRuleForm?.duration_minutes ?? 30}
                   onChange={(e) =>
-                    setRandomRuleForm((p) => ({ ...p, duration_minutes: e.target.value }))
+                    setRandomRuleForm?.((p) => ({ ...(p || {}), duration_minutes: e.target.value }))
                   }
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
                 />
@@ -399,9 +434,9 @@
                 <input
                   type="number"
                   min="0"
-                  value={randomRuleForm.points_reward}
+                  value={randomRuleForm?.points_reward ?? 10}
                   onChange={(e) =>
-                    setRandomRuleForm((p) => ({ ...p, points_reward: e.target.value }))
+                    setRandomRuleForm?.((p) => ({ ...(p || {}), points_reward: e.target.value }))
                   }
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
                 />
@@ -410,15 +445,19 @@
             <label className="flex items-center gap-2 text-xs text-[#c7bea9]">
               <input
                 type="checkbox"
-                checked={randomRuleForm.require_proof}
+                checked={Boolean(randomRuleForm?.require_proof)}
                 onChange={(e) =>
-                  setRandomRuleForm((p) => ({ ...p, require_proof: e.target.checked }))
+                  setRandomRuleForm?.((p) => ({ ...(p || {}), require_proof: e.target.checked }))
                 }
                 className="accent-[#d4af37]"
               />
               <span>Preuve photo obligatoire</span>
             </label>
-            <button type="submit" className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold">
+            <button
+              type="submit"
+              disabled={myDogs.length === 0}
+              className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
+            >
               Ajouter l&apos;ordre surprise
             </button>
           </form>
@@ -473,12 +512,12 @@
 
         {visibleRandomTasks.length > 0 && (
           <section className="space-y-2.5">
-            <SectionHeader
-              icon={ZapIcon}
-              iconClass="text-[#e7c86b]"
-              title="Ordres surprises"
-              count={visibleRandomTasks.length}
-            />
+            {renderSectionHeader({
+              icon: ZapIcon,
+              iconClass: 'text-[#e7c86b]',
+              title: 'Ordres surprises',
+              count: visibleRandomTasks.length,
+            })}
             <div className="space-y-2.5">
               {visibleRandomTasks.map((item) => renderRandomTaskCard?.(item))}
             </div>
@@ -493,7 +532,7 @@
             <div className="flex items-center gap-1.5">
               <select
                 value={taskDogFilter}
-                onChange={(e) => setTaskDogFilter(e.target.value)}
+                onChange={(e) => setTaskDogFilter?.(e.target.value)}
                 className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs"
               >
                 <option value="all">Tous</option>
@@ -505,7 +544,7 @@
               </select>
               <select
                 value={taskStatusFilter}
-                onChange={(e) => setTaskStatusFilter(e.target.value)}
+                onChange={(e) => setTaskStatusFilter?.(e.target.value)}
                 className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b]"
               >
                 <option value="all">Tous statuts</option>
