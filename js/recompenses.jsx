@@ -1,0 +1,460 @@
+(function () {
+  function RewardsSection(props) {
+    const {
+      isGoddess,
+      goddessId,
+      currentUser,
+      myDogs = [],
+      effectivePointsDogId,
+      pointsAdjust,
+      setPointsAdjust,
+      handleDeductPoints,
+      newReward,
+      setNewReward,
+      rewards = [],
+      pendingRedemptions = [],
+      historyRedemptions = [],
+      historyOpen = {},
+      toggleHistory,
+      handleBuyReward,
+      notify,
+      showToast,
+      CollapsibleHistory,
+      SectionHeader,
+      Icons,
+      sb: sbProp,
+      runSb,
+      loadAllData,
+    } = props || {};
+
+    const sb = sbProp || window.sb;
+    const dogs = Array.isArray(myDogs) ? myDogs : [];
+    const rewardList = Array.isArray(rewards) ? rewards : [];
+    const pendingList = Array.isArray(pendingRedemptions) ? pendingRedemptions : [];
+    const historyList = Array.isArray(historyRedemptions) ? historyRedemptions : [];
+
+    const safeNotify = async (targetUserId, message, category, tag) => {
+      if (typeof notify !== 'function') return;
+      try {
+        await notify(targetUserId, message, category, tag);
+      } catch (e) {
+        console.warn('NOTIFY_REW_ERR:', e);
+      }
+    };
+
+    const safeToast = (msg) => {
+      if (typeof showToast === 'function') showToast(msg);
+    };
+
+    const safeReload = () => {
+      if (typeof loadAllData === 'function') loadAllData(false);
+    };
+
+    const renderHeader = (icon, iconClass, title) => {
+      if (SectionHeader) {
+        return <SectionHeader icon={icon} iconClass={iconClass} title={title} />;
+      }
+      return <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">{title}</h3>;
+    };
+
+    const renderHistory = (title, count, open, onToggle, children) => {
+      if (CollapsibleHistory) {
+        return (
+          <CollapsibleHistory title={title} count={count} open={open} onToggle={onToggle}>
+            {children}
+          </CollapsibleHistory>
+        );
+      }
+      return (
+        <section className="space-y-2.5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">
+            {title} ({count})
+          </h3>
+          {children}
+        </section>
+      );
+    };
+
+    const TrashIcon = Icons && Icons.Trash ? Icons.Trash : null;
+    const MinusCircleIcon = Icons && Icons.MinusCircle ? Icons.MinusCircle : null;
+    const AwardIcon = Icons && Icons.Award ? Icons.Award : null;
+
+    if (isGoddess) {
+      return (
+        <div className="space-y-6">
+          <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
+            {renderHeader(MinusCircleIcon, 'text-[#e5c158]', 'Retirer des points')}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (typeof handleDeductPoints === 'function') {
+                  handleDeductPoints(
+                    effectivePointsDogId,
+                    pointsAdjust && pointsAdjust.amount,
+                    pointsAdjust && pointsAdjust.reason
+                  );
+                }
+                if (typeof setPointsAdjust === 'function') {
+                  setPointsAdjust((p) => ({ ...(p || {}), amount: '', reason: '' }));
+                }
+              }}
+              className="space-y-3"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={effectivePointsDogId || ''}
+                  onChange={(e) =>
+                    setPointsAdjust &&
+                    setPointsAdjust((p) => ({ ...(p || {}), dogId: e.target.value }))
+                  }
+                  className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                >
+                  {dogs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.username} ({d.points || 0} pts)
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  placeholder="Points à retirer"
+                  value={(pointsAdjust && pointsAdjust.amount) || ''}
+                  onChange={(e) =>
+                    setPointsAdjust &&
+                    setPointsAdjust((p) => ({ ...(p || {}), amount: e.target.value }))
+                  }
+                  className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Motif (optionnel)"
+                value={(pointsAdjust && pointsAdjust.reason) || ''}
+                onChange={(e) =>
+                  setPointsAdjust &&
+                  setPointsAdjust((p) => ({ ...(p || {}), reason: e.target.value }))
+                }
+                className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-rose-950/80 border border-rose-800/60 text-rose-200 text-xs font-extrabold"
+              >
+                Retirer les points
+              </button>
+            </form>
+          </section>
+
+          <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
+            {renderHeader(AwardIcon, 'text-[#e5c158]', 'Ajouter une récompense')}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!sb || typeof runSb !== 'function') return;
+                const ok = await runSb(
+                  sb.from('rewards').insert({
+                    goddess_id: goddessId,
+                    title: newReward && newReward.title,
+                    cost: Number(newReward && newReward.cost) || 50,
+                    description: (newReward && newReward.description) || '',
+                  }),
+                  'Récompense ajoutée.'
+                );
+                if (ok) {
+                  if (typeof setNewReward === 'function') {
+                    setNewReward({ title: '', cost: 100, description: '' });
+                  }
+                  safeReload();
+                }
+              }}
+              className="space-y-3"
+            >
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Récompense"
+                  value={(newReward && newReward.title) || ''}
+                  onChange={(e) =>
+                    setNewReward &&
+                    setNewReward((p) => ({ ...(p || {}), title: e.target.value }))
+                  }
+                  className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  placeholder="Pts"
+                  value={(newReward && newReward.cost) || ''}
+                  onChange={(e) =>
+                    setNewReward &&
+                    setNewReward((p) => ({ ...(p || {}), cost: e.target.value }))
+                  }
+                  className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-sm"
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Description"
+                value={(newReward && newReward.description) || ''}
+                onChange={(e) =>
+                  setNewReward &&
+                  setNewReward((p) => ({ ...(p || {}), description: e.target.value }))
+                }
+                className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold"
+              >
+                Ajouter à la boutique
+              </button>
+            </form>
+          </section>
+
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
+              Catalogue ({rewardList.length})
+            </h3>
+            {rewardList.map((r) => (
+              <div
+                key={r.id}
+                className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between"
+              >
+                <div>
+                  <div className="font-semibold text-sm">
+                    {r.title}{' '}
+                    <span className="text-[#e7c86b] text-xs font-bold tabular-nums">
+                      ({r.cost} pts)
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#9e947f]">{r.description}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!sb || typeof runSb !== 'function') return;
+                    await runSb(sb.from('rewards').delete().eq('id', r.id));
+                    safeReload();
+                  }}
+                  className="p-2 text-[#9e947f] hover:text-rose-400"
+                >
+                  {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
+                </button>
+              </div>
+            ))}
+          </section>
+
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">
+              Achats à valider ({pendingList.length})
+            </h3>
+            {pendingList.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">
+                Aucun achat en attente.
+              </div>
+            ) : (
+              pendingList.map((rd) => {
+                const dog = dogs.find((u) => u.id === rd.dog_id);
+                return (
+                  <div
+                    key={rd.id}
+                    className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-semibold text-sm">{rd.reward_title}</div>
+                      <div className="text-xs text-[#9e947f]">
+                        {dog && dog.username} • {rd.cost} pts • {rd.date_label}
+                      </div>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!sb || typeof runSb !== 'function') return;
+                          const ok = await runSb(
+                            sb
+                              .from('reward_redemptions')
+                              .update({ status: 'approved' })
+                              .eq('id', rd.id),
+                            'Validée !'
+                          );
+                          if (!ok) return;
+                          safeNotify(
+                            rd.dog_id,
+                            `Récompense "${rd.reward_title}" validée !`,
+                            'reward',
+                            `rew-app-${rd.id}`
+                          );
+                          safeReload();
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
+                      >
+                        Valider
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!sb) return;
+                          const { error } = await sb.rpc('reject_redemption', {
+                            p_redemption_id: rd.id,
+                          });
+                          if (error) return safeToast('Erreur : ' + error.message);
+                          safeToast('Refusée et remboursée.');
+                          safeNotify(
+                            rd.dog_id,
+                            `Récompense "${rd.reward_title}" refusée (remboursée).`,
+                            'reward',
+                            `rew-rej-${rd.id}`
+                          );
+                          safeReload();
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
+                      >
+                        Refuser
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+
+          {renderHistory(
+            'Historique des récompenses',
+            historyList.length,
+            historyOpen && historyOpen.goddessRedemptions,
+            () => toggleHistory && toggleHistory('goddessRedemptions'),
+            historyList.length === 0 ? (
+              <p className="text-xs text-[#9e947f]">Aucun achat traité.</p>
+            ) : (
+              historyList.map((rd) => {
+                const dog = dogs.find((u) => u.id === rd.dog_id);
+                return (
+                  <div
+                    key={rd.id}
+                    className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-semibold text-sm">{rd.reward_title}</div>
+                      <div className="text-xs text-[#9e947f]">
+                        {dog && dog.username} • {rd.cost} pts • {rd.date_label}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-bold ${
+                        rd.status === 'approved' ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {rd.status === 'approved' ? 'Validée' : 'Refusée'}
+                    </span>
+                  </div>
+                );
+              })
+            )
+          )}
+        </div>
+      );
+    }
+
+    const balance = (currentUser && currentUser.points) || 0;
+
+    return (
+      <div className="space-y-6">
+        <div className="p-5 rounded-3xl bg-gradient-to-r from-[#231b0b] to-[#111114] border border-[#d4af37]/45 flex items-center justify-between">
+          <div>
+            <div className="text-xs text-[#e7c86b]">Votre solde disponible</div>
+            <div className="text-3xl font-extrabold gold-text mt-0.5 tabular-nums">
+              {balance} pts
+            </div>
+          </div>
+          {AwardIcon ? <AwardIcon className="w-10 h-10 text-[#e7c86b]" /> : null}
+        </div>
+
+        <section className="space-y-3">
+          <h2 className="font-editorial font-bold text-xl">Boutique des récompenses</h2>
+          {rewardList.map((r) => (
+            <div
+              key={r.id}
+              className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
+            >
+              <div>
+                <div className="font-bold text-sm">{r.title}</div>
+                <div className="text-xs text-[#9e947f] mt-0.5">{r.description}</div>
+                <div className="text-xs text-[#e7c86b] font-bold mt-1 tabular-nums">
+                  {r.cost} pts
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={balance < r.cost}
+                onClick={() => handleBuyReward && handleBuyReward(r)}
+                className="px-4 py-2 rounded-xl gold-btn disabled:opacity-40 text-xs font-extrabold shrink-0"
+              >
+                Acheter
+              </button>
+            </div>
+          ))}
+        </section>
+
+        <section className="space-y-2.5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
+            Achats en attente ({pendingList.length})
+          </h3>
+          {pendingList.length === 0 ? (
+            <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">
+              Aucun achat en attente.
+            </div>
+          ) : (
+            pendingList.map((rd) => (
+              <div
+                key={rd.id}
+                className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between text-xs"
+              >
+                <span>
+                  {rd.reward_title} ({rd.cost} pts)
+                </span>
+                <span className="text-[#e7c86b] font-semibold">En attente</span>
+              </div>
+            ))
+          )}
+        </section>
+
+        {renderHistory(
+          'Historique de mes achats',
+          historyList.length,
+          historyOpen && historyOpen.dogRedemptions,
+          () => toggleHistory && toggleHistory('dogRedemptions'),
+          historyList.length === 0 ? (
+            <p className="text-xs text-[#9e947f]">Aucun achat passé.</p>
+          ) : (
+            historyList.map((rd) => (
+              <div
+                key={rd.id}
+                className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between text-xs"
+              >
+                <span>
+                  {rd.reward_title} ({rd.cost} pts) • {rd.date_label}
+                </span>
+                <span
+                  className={
+                    rd.status === 'approved'
+                      ? 'text-emerald-400 font-semibold'
+                      : 'text-rose-400 font-semibold'
+                  }
+                >
+                  {rd.status === 'approved' ? 'Validée' : 'Refusée & remboursée'}
+                </span>
+              </div>
+            ))
+          )
+        )}
+      </div>
+    );
+  }
+
+  window.RewardsSection = RewardsSection;
+})();
