@@ -295,27 +295,6 @@
                       >
                         Valider
                       </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!sb) return;
-                          const { error } = await sb.rpc('reject_redemption', {
-                            p_redemption_id: rd.id,
-                          });
-                          if (error) return safeToast('Erreur : ' + error.message);
-                          safeToast('Refusée et remboursée.');
-                          safeNotify(
-                            rd.dog_id,
-                            `Récompense "${rd.reward_title}" refusée (remboursée).`,
-                            'reward',
-                            `rew-rej-${rd.id}`
-                          );
-                          safeReload();
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
-                      >
-                        Refuser
-                      </button>
                     </div>
                   </div>
                 );
