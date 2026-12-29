@@ -1,78 +1,117 @@
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#070708" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Régence" />
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" href="./icon-notif-v2.png" />
-  <title>Régence</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script>
-    if (!window.React) {
-      document.write('<script crossorigin src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"><\/script>');
-    }
-  </script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script>
-    if (!window.ReactDOM) {
-      document.write('<script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"><\/script>');
-    }
-  </script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <style>
-    :root {
-      --noir-bg: #070708;
-      --noir-surface: #111114;
-      --noir-surface-2: #18181d;
-      --noir-border: #2c261b;
-      --noir-gold: #d4af37;
-      --noir-gold-bright: #f0d475;
-    }
-    body {
-      background-color: var(--noir-bg);
-      color: #f5f2eb;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-text-size-adjust: 100%;
-    }
-    .font-editorial { font-family: 'Cormorant Garamond', Georgia, serif; letter-spacing: 0.02em; }
-    .gold-btn {
-      background: linear-gradient(135deg, #e7c86b 0%, #c89d2e 55%, #9f781c 100%);
-      color: #090806;
-    }
-    .gold-text {
-      background: linear-gradient(135deg, #f6e29c 0%, #d4af37 55%, #b38924 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .ios-safe-top { padding-top: env(safe-area-inset-top); }
-    .ios-safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-    input, select, textarea { min-width: 0; }
-    .tabular-nums { font-variant-numeric: tabular-nums; }
-    ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-thumb { background: #3b311d; border-radius: 9999px; }
-    @media (max-width: 768px) { input, select, textarea { font-size: 16px !important; } }
-  </style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#070708" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Régence" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icon-notif-v2.png" />
+    <title>Régence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script>
+        if (!window.React) {
+            document.write('<script crossorigin src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"><\/script>');
+        }
+    </script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script>
+        if (!window.ReactDOM) {
+            document.write('<script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"><\/script>');
+        }
+    </script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        :root {
+            --noir-bg: #070708;
+            --noir-surface: #111114;
+            --noir-surface-2: #18181d;
+            --noir-border: #2c261b;
+            --noir-gold: #d4af37;
+            --noir-gold-bright: #f0d475;
+        }
+
+        body {
+            background-color: var(--noir-bg);
+            color: #f5f2eb;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            -webkit-text-size-adjust: 100%;
+        }
+
+        .font-editorial {
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            letter-spacing: 0.02em;
+        }
+
+        .gold-btn {
+            background: linear-gradient(135deg, #e7c86b 0%, #c89d2e 55%, #9f781c 100%);
+            color: #090806;
+        }
+
+        .gold-text {
+            background: linear-gradient(135deg, #f6e29c 0%, #d4af37 55%, #b38924 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .ios-safe-top {
+            padding-top: env(safe-area-inset-top);
+        }
+
+        .ios-safe-bottom {
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+
+        input,
+        select,
+        textarea {
+            min-width: 0;
+        }
+
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #3b311d;
+            border-radius: 9999px;
+        }
+
+        @media (max-width: 768px) {
+
+            input,
+            select,
+            textarea {
+                font-size: 16px !important;
+            }
+        }
+    </style>
 </head>
+
 <body class="bg-[#070708] text-[#f5f2eb] min-h-[100dvh] antialiased">
-  <div id="root"></div>
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
-    }
-  </script>
-  <script type="text/babel">
-    const SUPABASE_URL = 'https://tihmxgsjrynxcfxzejyl.supabase.co'.trim();
+    <div id="root"></div>
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+        }
+    </script>
+    <script type="text/babel">
+        const SUPABASE_URL = 'https://tihmxgsjrynxcfxzejyl.supabase.co'.trim();
     const SUPABASE_KEY = 'sb_publishable_IuIuN1WpgxpMqs6Z6MYyRA_V6sQaR_r'.trim();
     const VAPID_PUBLIC_KEY = 'BMB8P0M8b0-FWJaFr2v8DD3tC0fh6Puch7xtT-88bag0WF8XqesBcCy0pVNtXbIPyYO3j8W8SOvB6cGHaw0Y16c'.trim();
     const PUSH_FUNCTION_NAME = 'smooth-endpoint';
@@ -2413,6 +2452,12 @@
         showToast('Récurrence mise à jour.');
         loadAllData(false);
       };
+      const handleUpdateWishlistPriority = async (item, nextPriority) => {
+        const { error } = await sb.from('wishlist_items').update({ priority: nextPriority }).eq('id', item.id);
+        if (error) return showToast('Erreur : ' + error.message);
+        showToast('Priorité mise à jour.');
+        loadAllData(false);
+      };
       const handleRegister = async (e) => {
         e.preventDefault(); setAuthError(''); setAuthSuccess('');
         if (regPassword.length < 6) return setAuthError('Mot de passe : 6 caractères minimum.');
@@ -3960,7 +4005,40 @@
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {w.url && <a href={w.url} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-semibold text-[#e7c86b]">Voir</a>}
-                            {isGoddess && <><button onClick={async () => { await runSb(sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id)); loadAllData(false); }} className="p-2 rounded-xl bg-emerald-950/70 border border-emerald-700/40 text-emerald-300"><Icons.Check className="w-4 h-4" /></button><button onClick={async () => { await runSb(sb.from('wishlist_items').delete().eq('id', w.id)); loadAllData(false); }} className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400"><Icons.Trash className="w-4 h-4" /></button></>}
+                           {isGoddess && (
+                              <>
+                                {!w.is_fulfilled && (
+                                  <select
+                                    value={w.priority || 'normal'}
+                                    onChange={(e) => handleUpdateWishlistPriority(w, e.target.value)}
+                                    className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1.5 text-[11px] text-[#e7c86b] font-semibold"
+                                    title="Modifier la priorité"
+                                  >
+                                    <option value="urgent">Prioritaire</option>
+                                    <option value="normal">Normal</option>
+                                    <option value="high">Peu important</option>
+                                  </select>
+                                )}
+                                <button
+                                  onClick={async () => {
+                                    await runSb(sb.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id));
+                                    loadAllData(false);
+                                  }}
+                                  className="p-2 rounded-xl bg-emerald-950/70 border border-emerald-700/40 text-emerald-300"
+                                >
+                                  <Icons.Check className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={async () => {
+                                    await runSb(sb.from('wishlist_items').delete().eq('id', w.id));
+                                    loadAllData(false);
+                                  }}
+                                  className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400"
+                                >
+                                  <Icons.Trash className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -4181,4 +4259,5 @@
     ReactDOMGlobal.createRoot(document.getElementById('root')).render(<App />);
   </script>
 </body>
+
 </html>
