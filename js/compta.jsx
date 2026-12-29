@@ -1,6 +1,40 @@
 (function () {
   const { useState, useEffect, useMemo } = window.React || React;
 
+  const MONTHS_FR = [
+    'janv.',
+    'févr.',
+    'mars',
+    'avr.',
+    'mai',
+    'juin',
+    'juil.',
+    'août',
+    'sept.',
+    'oct.',
+    'nov.',
+    'déc.',
+  ];
+
+  function formatEur(value) {
+    const num = Number(value) || 0;
+    const hasDecimals = Math.abs(num % 1) > 0.001;
+    return `${num.toLocaleString('fr-FR', {
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: 2,
+    })} €`;
+  }
+
+  function formatShortDate(iso) {
+    if (!iso || typeof iso !== 'string') return '';
+    const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return iso;
+    const day = Number(match[3]);
+    const monthIdx = Number(match[2]) - 1;
+    const monthLabel = MONTHS_FR[monthIdx] || match[2];
+    return `${day} ${monthLabel}`;
+  }
+
   function ComptaSection(props) {
     const {
       isGoddess,
@@ -51,7 +85,12 @@
     const historyList = Array.isArray(historyPaymentsList) ? historyPaymentsList : [];
 
     useEffect(() => {
-      if (!showExportModal && !showPaymentModal) return;
+      const isModalOpen = showExportModal || showPaymentModal;
+      if (!isModalOpen) return;
+
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+
       const onKeyDown = (e) => {
         if (e.key === 'Escape') {
           setShowExportModal(false);
@@ -59,7 +98,10 @@
         }
       };
       window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+      };
     }, [showExportModal, showPaymentModal]);
 
     const safeToast = (msg) => {
@@ -87,6 +129,11 @@
       const dog = dogs.find((u) => u.id === payment.dog_id);
       return (dog && dog.username) || payment.payer_name || 'Autre';
     };
+
+    const currentMonthKey = useMemo(() => {
+      const iso = typeof todayIso === 'function' ? todayIso() : new Date().toISOString();
+      return String(iso).slice(0, 7);
+    }, [todayIso]);
 
     const exportFilterLabel = useMemo(() => {
       if (!csvDogFilter || csvDogFilter === 'all') return null;
@@ -133,9 +180,7 @@
     const maxMonthSum = Math.max(...byMonth.map((x) => Number(x.sum) || 0), 1);
     const avgMonthSum =
       byMonth.length > 0
-        ? Math.round(
-            byMonth.reduce((acc, x) => acc + (Number(x.sum) || 0), 0) / byMonth.length
-          )
+        ? byMonth.reduce((acc, x) => acc + (Number(x.sum) || 0), 0) / byMonth.length
         : 0;
     const visibleMonths = showAllMonths ? byMonth : byMonth.slice(0, 4);
 
@@ -152,7 +197,7 @@
                     Total Encaissé (Validé)
                   </div>
                   <div className="text-4xl font-extrabold gold-text mt-1 tabular-nums">
-                    {totalEncaisse} €
+                    {formatEur(totalEncaisse)}
                   </div>
                 </div>
                 {pendingList.length > 0 && (
@@ -291,31 +336,39 @@
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <h3 className="font-editorial font-bold text-xl">Revenus par mois</h3>
                   <div className="text-[11px] text-[#9e947f] tabular-nums">
-                    Moy. <span className="text-[#e7c86b] font-bold">{avgMonthSum} €</span>
+                    Moy. <span className="text-[#e7c86b] font-bold">{formatEur(avgMonthSum)}</span>
                   </div>
                 </div>
                 <div className="space-y-2.5">
-                  {visibleMonths.map((m) => (
-                    <div key={m.month} className="space-y-1">
-                      <div className="flex justify-between text-xs tabular-nums">
-                        <span className="text-[#c7bea9]">
-                          {m.month}
-                          {typeof m.count === 'number' ? (
-                            <span className="text-[#7a7160] ml-1.5">• {m.count}</span>
-                          ) : null}
-                        </span>
-                        <span className="font-bold text-[#e7c86b]">{m.sum} €</span>
+                  {visibleMonths.map((m) => {
+                    const isCurrent = m.month === currentMonthKey;
+                    return (
+                      <div key={m.month} className="space-y-1">
+                        <div className="flex justify-between items-center text-xs tabular-nums gap-2">
+                          <span className="text-[#c7bea9] flex items-center gap-1.5">
+                            <span>{m.month}</span>
+                            {isCurrent && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#231b0b] border border-[#d4af37]/40 text-[#e7c86b] font-semibold">
+                                En cours
+                              </span>
+                            )}
+                            {typeof m.count === 'number' ? (
+                              <span className="text-[#7a7160]">• {m.count}</span>
+                            ) : null}
+                          </span>
+                          <span className="font-bold text-[#e7c86b]">{formatEur(m.sum)}</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#1a1814] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#b89230] to-[#f0d475]"
+                            style={{
+                              width: `${Math.round(((Number(m.sum) || 0) / maxMonthSum) * 100)}%`,
+                            }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-2 rounded-full bg-[#1a1814] overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#b89230] to-[#f0d475]"
-                          style={{
-                            width: `${Math.round(((Number(m.sum) || 0) / maxMonthSum) * 100)}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 {byMonth.length > 4 && (
                   <button
@@ -360,13 +413,20 @@
                         setCsvDogFilter(isSelected ? 'all' : d.id);
                       }
                     }}
-                    className={`w-full text-left p-3.5 rounded-2xl bg-[#111114] border transition space-y-2 ${
-                      isSelected ? 'border-[#d4af37]' : 'border-[#2c2518] hover:border-[#3d321c]'
+                    className={`w-full text-left p-3.5 rounded-2xl border transition space-y-2 ${
+                      isSelected
+                        ? 'bg-[#1a160c] border-[#d4af37]'
+                        : 'bg-[#111114] border-[#2c2518] hover:border-[#3d321c]'
                     }`}
                   >
                     <div className="flex items-center justify-between text-sm gap-2">
                       <span className="font-semibold flex items-center gap-2 min-w-0">
                         <span className="truncate">{d.username}</span>
+                        {isSelected && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#231b0b] border border-[#d4af37]/50 text-[#e7c86b] font-bold shrink-0">
+                            Filtre actif
+                          </span>
+                        )}
                         {d.isExternal ? (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#18181d] border border-[#3d321c] text-[#e7c86b] shrink-0">
                             Externe
@@ -378,7 +438,7 @@
                         )}
                       </span>
                       <span className="font-extrabold text-[#e7c86b] tabular-nums shrink-0">
-                        {dogTotal} €{' '}
+                        {formatEur(dogTotal)}{' '}
                         <span className="text-[11px] text-[#9e947f] font-semibold">
                           ({sharePct}%)
                         </span>
@@ -487,14 +547,14 @@
                   if (isGoddess && targetDogId) {
                     safeNotify(
                       targetDogId,
-                      `La Déesse a enregistré un tribut de ${amount} € (${method}).`,
+                      `La Déesse a enregistré un tribut de ${formatEur(amount)} (${method}).`,
                       'payment'
                     );
                   } else if (!isGoddess) {
                     const dogName = (currentUser && currentUser.username) || 'Un chien';
                     safeNotify(
                       goddessId,
-                      `${dogName} a déclaré un paiement de ${amount} € (${method}).`,
+                      `${dogName} a déclaré un paiement de ${formatEur(amount)} (${method}).`,
                       'payment'
                     );
                   }
@@ -590,12 +650,21 @@
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
                 />
 
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold"
-                >
-                  {isGoddess ? 'Ajouter et valider' : 'Déclarer mon paiement'}
-                </button>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentModal(false)}
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl gold-btn text-sm font-extrabold"
+                  >
+                    {isGoddess ? 'Ajouter et valider' : 'Déclarer mon paiement'}
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -608,7 +677,7 @@
             </h3>
             {pendingList.length > 0 && (
               <span className="text-xs font-bold text-[#e7c86b] tabular-nums">
-                {pendingSubtotal} €
+                {formatEur(pendingSubtotal)}
               </span>
             )}
           </div>
@@ -627,7 +696,7 @@
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-sm tabular-nums text-[#f7f3e8]">
-                        {p.amount} €
+                        {formatEur(p.amount)}
                       </span>
                       {p.method && (
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold">
@@ -636,7 +705,8 @@
                       )}
                     </div>
                     <div className="text-xs text-[#9e947f] line-clamp-2 mt-0.5">
-                      {payerLabel} • {p.note || 'Tribut'} • {p.paid_at}
+                      {payerLabel} • {p.note || 'Tribut'} •{' '}
+                      <span title={p.paid_at}>{formatShortDate(p.paid_at)}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -654,7 +724,7 @@
                             if (p.dog_id) {
                               safeNotify(
                                 p.dog_id,
-                                `Paiement de ${p.amount} € validé !`,
+                                `Paiement de ${formatEur(p.amount)} validé !`,
                                 'payment',
                                 `pay-val-${p.id}`
                               );
@@ -677,7 +747,7 @@
                             if (p.dog_id) {
                               safeNotify(
                                 p.dog_id,
-                                `Paiement de ${p.amount} € refusé.`,
+                                `Paiement de ${formatEur(p.amount)} refusé.`,
                                 'payment',
                                 `pay-rej-${p.id}`
                               );
@@ -745,7 +815,7 @@
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-sm tabular-nums text-[#f7f3e8]">
-                          {p.amount} €
+                          {formatEur(p.amount)}
                         </span>
                         {p.method && (
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold">
@@ -754,7 +824,8 @@
                         )}
                       </div>
                       <div className="text-xs text-[#9e947f] line-clamp-2 mt-0.5">
-                        {payerLabel} • {p.note || 'Tribut'} • {p.paid_at}
+                        {payerLabel} • {p.note || 'Tribut'} •{' '}
+                        <span title={p.paid_at}>{formatShortDate(p.paid_at)}</span>
                       </div>
                     </div>
                     <span
