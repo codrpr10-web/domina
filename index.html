@@ -41,6 +41,7 @@
         }
     </script>
     <script src="./js/config.js"></script>
+    <script src="./js/supabase.js"></script>
    <script type="text/babel" src="./js/icons.js"></script>
     <script type="text/babel">
 
@@ -50,8 +51,6 @@
     const ReactGlobal = window.React;
     const ReactDOMGlobal = window.ReactDOM;
     const { useState, useEffect, useMemo, useRef } = ReactGlobal;
-    const isConfigured = SUPABASE_URL.startsWith('http') && !SUPABASE_URL.includes('COLLEZ_VOTRE') && !SUPABASE_KEY.includes('COLLEZ_VOTRE');
-    const sb = isConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
     class MainErrorBoundary extends ReactGlobal.Component {
       constructor(props) {
