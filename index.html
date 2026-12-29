@@ -40,6 +40,7 @@
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
         }
     </script>
+   <script type="text/babel" src="./js/icons.js"></script>
     <script type="text/babel">
         const SUPABASE_URL = 'https://tihmxgsjrynxcfxzejyl.supabase.co'.trim();
     const SUPABASE_KEY = 'sb_publishable_IuIuN1WpgxpMqs6Z6MYyRA_V6sQaR_r'.trim();
@@ -356,8 +357,6 @@
       };
       reader.readAsDataURL(file);
     });
-
-   <script type="text/babel" src="./js/icons.js"></script>
 
     const px = (cx, r, a) => cx + r * Math.cos(a);
     const py = (cy, r, a) => cy + r * Math.sin(a);
