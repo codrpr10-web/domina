@@ -19,6 +19,7 @@
     Icons,
     sb: sbProp,
     runSb,
+    showToast: showToastProp,
     loadAllData,
     normalizeUrl: normalizeUrlProp,
     renderPriorityBadge,
@@ -28,6 +29,7 @@
     const [sortBy, setSortBy] = useState('priority'); // priority | price_asc | price_desc | recent
 
     const sbClient = sbProp || window.sb;
+    const notifyToast = showToastProp || window.showToast;
     const toUrl =
       normalizeUrlProp ||
       window.normalizeUrl ||
@@ -50,7 +52,8 @@
       });
 
       const parsePrice = (val) => {
-        const num = parseFloat(String(val ?? '').replace(',', '.').replace(/[^\d.-]/g, ''));
+        if (val === null || val === undefined || val === '') return Number.POSITIVE_INFINITY;
+        const num = parseFloat(String(val).replace(',', '.').replace(/[^\d.-]/g, ''));
         return Number.isFinite(num) ? num : Number.POSITIVE_INFINITY;
       };
 
@@ -82,13 +85,25 @@
     const handleAddWish = async (e) => {
       e.preventDefault();
       if (!sbClient || !runSb) return;
+
+      const rawPrice = String(newWish?.price ?? '').trim().replace(',', '.');
+      let parsedPrice = null;
+      if (rawPrice !== '') {
+        const num = Number(rawPrice);
+        if (!Number.isFinite(num) || num < 0) {
+          notifyToast?.('Prix invalide.');
+          return;
+        }
+        parsedPrice = num;
+      }
+
       const ok = await runSb(
         sbClient.from('wishlist_items').insert({
           goddess_id: goddessId,
-          title: newWish.title,
-          price: newWish.price,
-          url: toUrl(newWish.url),
-          priority: newWish.priority || 'normal',
+          title: String(newWish?.title || '').trim(),
+          price: parsedPrice,
+          url: toUrl(newWish?.url),
+          priority: newWish?.priority || 'normal',
         }),
         'Envie ajoutée.'
       );
@@ -228,7 +243,7 @@
                   </span>
                   {typeof renderPriorityBadge === 'function' && renderPriorityBadge(w)}
                 </div>
-                {w.price && (
+                {w.price !== null && w.price !== undefined && w.price !== '' && (
                   <div className="text-xs text-[#e7c86b] font-semibold mt-0.5 tabular-nums">
                     {w.price} €
                   </div>
