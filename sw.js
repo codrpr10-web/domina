@@ -1,4 +1,4 @@
-const CACHE_NAME = 'regence-cache-v19';
+const CACHE_NAME = 'regence-cache-v20';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
