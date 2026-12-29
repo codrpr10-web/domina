@@ -1,5 +1,6 @@
 (() => {
   const OFFLINE_QUEUE_KEY = 'regence_offline_queue_v1';
+  const BOOT_CACHE_PREFIX = 'regence_boot_cache_v1_';
 
   const loadOfflineQueue = () => {
     try {
@@ -21,6 +22,19 @@
     }
   };
 
+  const saveBootCache = (userId, payload) => {
+    try {
+      if (!userId) return;
+      localStorage.setItem(
+        `${BOOT_CACHE_PREFIX}${userId}`,
+        JSON.stringify({ savedAt: Date.now(), data: payload || {} })
+      );
+    } catch (err) {
+      console.warn('SAVE_BOOT_CACHE_ERR:', err);
+    }
+  };
+
   window.loadOfflineQueue = loadOfflineQueue;
   window.saveOfflineQueue = saveOfflineQueue;
+  window.saveBootCache = saveBootCache;
 })();
