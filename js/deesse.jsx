@@ -86,24 +86,32 @@
             </h2>
 
             {isGoddess && (
-              <form
+             <form
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!sb || typeof runSb !== 'function') return;
-                  const ok = await runSb(
-                    sb.from('payment_links').insert({
-                      goddess_id: goddessId,
-                      platform: (newLink && newLink.platform) || '',
-                      url: safeNormalizeUrl((newLink && newLink.url) || ''),
-                    }),
-                    'Lien ajouté !'
-                  );
-                  if (ok) {
-                    if (typeof setNewLink === 'function') {
-                      setNewLink({ platform: '', url: '' });
-                    }
-                    safeReload();
+                  const platform = String((newLink && newLink.platform) || '').trim();
+                  const url = safeNormalizeUrl((newLink && newLink.url) || '');
+                  const payload = {
+                    goddess_id: goddessId,
+                    platform,
+                    label: platform,
+                    url,
+                  };
+                  let { error } = await sb.from('payment_links').insert(payload);
+                  if (error && /column .*label/i.test(error.message || '')) {
+                    const { label, ...withoutLabel } = payload;
+                    error = (await sb.from('payment_links').insert(withoutLabel)).error;
                   }
+                  if (error) {
+                    safeToast('Erreur : ' + error.message);
+                    return;
+                  }
+                  safeToast('Lien ajouté !');
+                  if (typeof setNewLink === 'function') {
+                    setNewLink({ platform: '', url: '' });
+                  }
+                  safeReload();
                 }}
                 className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
               >
