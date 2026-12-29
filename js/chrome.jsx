@@ -7,9 +7,6 @@
       isGoddess,
       Icons,
       profile,
-      linkedDogs,
-      selectedDogId,
-      setSelectedDogId,
       isOnline,
       pendingQueueCount,
       isSyncingQueue,
@@ -27,7 +24,6 @@
     } = props || {};
 
     const I = Icons || window.Icons || {};
-    const dogs = Array.isArray(linkedDogs) ? linkedDogs : [];
 
     return (
       <header className="bg-[#0b0b0d]/95 border-b border-[#2c2518] sticky top-0 z-30 backdrop-blur-md ios-safe-top">
@@ -55,42 +51,11 @@
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            {isGoddess && dogs.length > 0 && (
-              <select
-                value={selectedDogId || ''}
-                onChange={(e) => setSelectedDogId?.(e.target.value)}
-                aria-label="Sélectionner un chien"
-                className="bg-[#111114] border border-[#3d321c] rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#f7f3e8] max-w-[140px]"
-              >
-                {dogs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.username}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <span
-              title={isOnline ? 'En ligne' : 'Hors ligne'}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-bold border ${
-                isOnline
-                  ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
-                  : 'bg-amber-950/70 border-amber-700/60 text-amber-200'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  isOnline ? 'bg-emerald-400' : 'bg-amber-400'
-                }`}
-              />
-              {isOnline ? 'Live' : 'Offline'}
-            </span>
-
             {pendingQueueCount > 0 && (
               <button
                 type="button"
                 onClick={flushOfflineQueue}
-                disabled={!isOnline || isSyncingQueue}
+                disabled={isOnline === false || isSyncingQueue}
                 title="Synchroniser les actions en attente"
                 className="px-2 py-1.5 rounded-xl bg-amber-950/80 border border-amber-600/60 text-amber-200 text-[11px] font-bold tabular-nums disabled:opacity-50"
               >
