@@ -2975,17 +2975,17 @@
   />
 )}
 
-         {window.AppChromeHeader && (
+        {window.AppChromeHeader && (
   <window.AppChromeHeader
     isGoddess={isGoddess}
     Icons={Icons}
-    profile={profile}
-    linkedDogs={linkedDogs}
-    selectedDogId={selectedDogId}
-    setSelectedDogId={setSelectedDogId}
-    isOnline={isOnline}
-    pendingQueueCount={pendingQueueCount}
-    isSyncingQueue={isSyncingQueue}
+    profile={currentUser}
+    linkedDogs={myDogs}
+    selectedDogId={effectivePointsDogId}
+    setSelectedDogId={(id) => setPointsAdjust((p) => ({ ...p, dogId: id }))}
+    isOnline={typeof navigator !== 'undefined' ? navigator.onLine : true}
+    pendingQueueCount={offlineQueue.length}
+    isSyncingQueue={isFlushingQueue}
     flushOfflineQueue={flushOfflineQueue}
     pushEnabled={pushEnabled}
     pushBusy={pushBusy}
@@ -2995,8 +2995,8 @@
     unreadNotificationsCount={unreadNotificationsCount}
     setNotifSettingsOpen={setNotifSettingsOpen}
     refreshing={refreshing}
-    handleRefresh={handleRefresh}
-    handleSignOut={handleSignOut}
+    handleRefresh={handleManualRefresh}
+    handleSignOut={handleLogout}
   />
 )}
 
