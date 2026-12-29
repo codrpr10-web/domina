@@ -53,11 +53,6 @@
     const ReactDOMGlobal = window.ReactDOM;
     const { useState, useEffect, useMemo, useRef } = ReactGlobal;
 
-    const isNetworkOrOfflineError = (err) => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
-      const msg = String(err?.message || err || '').toLowerCase();
-      return /failed to fetch|networkerror|load failed|offline|timeout|fetcherror|aborterror/i.test(msg);
-    };
 
     const urlBase64ToUint8Array = (base64String) => {
       const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
