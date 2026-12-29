@@ -43,6 +43,7 @@
     <script src="./js/config.js"></script>
     <script src="./js/supabase.js"></script>
     <script src="./js/helpers.js"></script>
+    <script src="./js/error-boundary.js"></script>
    <script type="text/babel" src="./js/icons.js"></script>
     <script type="text/babel">
 
@@ -50,45 +51,6 @@
     const ReactGlobal = window.React;
     const ReactDOMGlobal = window.ReactDOM;
     const { useState, useEffect, useMemo, useRef } = ReactGlobal;
-
-    class MainErrorBoundary extends ReactGlobal.Component {
-      constructor(props) {
-        super(props);
-        this.state = { hasError: false, message: '' };
-      }
-      static getDerivedStateFromError(error) {
-        return { hasError: true, message: String(error?.message || error || 'Erreur d’affichage') };
-      }
-      componentDidCatch(error) {
-        console.warn('MAIN_BOUNDARY_ERR:', error);
-      }
-      componentDidUpdate(prevProps) {
-        if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
-          this.setState({ hasError: false, message: '' });
-        }
-      }
-      render() {
-        if (this.state.hasError) {
-          return (
-            <div className="p-5 rounded-3xl bg-[#111114] border border-rose-800/70 space-y-3 text-center">
-              <div className="font-editorial text-xl font-bold text-rose-200">Affichage interrompu</div>
-              <p className="text-xs text-[#c7bea9] break-words">{this.state.message}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  this.setState({ hasError: false, message: '' });
-                  this.props.onRetry?.();
-                }}
-                className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold"
-              >
-                Recharger l’onglet
-              </button>
-            </div>
-          );
-        }
-        return this.props.children;
-      }
-    }
 
     const loadOfflineQueue = () => {
       try {
