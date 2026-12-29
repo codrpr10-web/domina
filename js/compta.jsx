@@ -37,6 +37,7 @@
     } = props || {};
 
     const [showExportModal, setShowExportModal] = useState(false);
+    const [showPaymentModal, setShowPaymentModal] = useState(false);
 
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
@@ -92,6 +93,7 @@
     };
 
     const DownloadIcon = Icons && Icons.Download ? Icons.Download : null;
+    const PlusIcon = Icons && Icons.Plus ? Icons.Plus : null;
     const maxMonthSum = Math.max(...byMonth.map((x) => Number(x.sum) || 0), 1);
 
     return (
@@ -252,154 +254,212 @@
           </>
         )}
 
-        <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
-          <h3 className="font-editorial font-bold text-xl">
-            {isGoddess ? 'Ajouter un paiement reçu' : 'Déclarer un paiement envoyé'}
-          </h3>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!sb) return;
-              const isOther = isGoddess && effectivePaymentDogId === '__other__';
-              const targetDogId = isGoddess
-                ? isOther
-                  ? null
-                  : effectivePaymentDogId
-                : currentUser && currentUser.id;
-              const externalPayerName = isOther
-                ? String((newPayment && newPayment.externalName) || '').trim() || 'Autre'
-                : null;
-              const amount = Number(newPayment && newPayment.amount);
-              const method = String((newPayment && newPayment.method) || '').trim();
-              const note = String((newPayment && newPayment.note) || '').trim();
-              const paidAt = typeof todayIso === 'function' ? todayIso() : new Date().toISOString().slice(0, 10);
-
-              const payload = {
-                goddess_id: goddessId,
-                dog_id: targetDogId,
-                amount,
-                method,
-                note,
-                paid_at: paidAt,
-                added_by: safeAddedBy,
-                status: isGoddess ? 'validated' : 'pending',
-              };
-
-              let { error } = await sb
-                .from('payments')
-                .insert(isOther ? { ...payload, payer_name: externalPayerName } : payload);
-
-              if (error && /payer_name/i.test(error.message || '')) {
-                const fallbackNote = isOther ? `[${externalPayerName}] ${note}`.trim() : note;
-                const fb = await sb.from('payments').insert({ ...payload, note: fallbackNote });
-                error = fb.error;
-              }
-
-              if (error) return safeToast('Erreur : ' + error.message);
-
-              if (isGoddess && targetDogId) {
-                safeNotify(
-                  targetDogId,
-                  `La Déesse a enregistré un tribut de ${amount} € (${method}).`,
-                  'payment'
-                );
-              } else if (!isGoddess) {
-                const dogName = (currentUser && currentUser.username) || 'Un chien';
-                safeNotify(
-                  goddessId,
-                  `${dogName} a déclaré un paiement de ${amount} € (${method}).`,
-                  'payment'
-                );
-              }
-
-              if (typeof setNewPayment === 'function') {
-                setNewPayment({ dogId: '', externalName: '', amount: '', method: '', note: '' });
-              }
-              safeToast(
-                isGoddess ? 'Paiement enregistré !' : 'Paiement déclaré (en attente).'
-              );
-              safeReload();
-            }}
-            className="space-y-2.5"
+        <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-[#f7f3e8]">
+              {isGoddess ? 'Paiements reçus' : 'Paiements envoyés'}
+            </div>
+            <div className="text-xs text-[#9e947f]">
+              {isGoddess
+                ? 'Enregistrer et valider un tribut'
+                : 'Déclarer un virement à la Déesse'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPaymentModal(true)}
+            className="px-4 py-2.5 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
           >
-            {isGoddess && (
-              <>
-                <select
-                  value={effectivePaymentDogId}
-                  onChange={(e) =>
-                    setNewPayment &&
-                    setNewPayment((prev) => ({ ...(prev || {}), dogId: e.target.value }))
-                  }
-                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+            {PlusIcon ? <PlusIcon className="w-4 h-4" /> : null}
+            {isGoddess ? 'Ajouter un paiement reçu' : 'Déclarer un paiement'}
+          </button>
+        </section>
+
+        {showPaymentModal && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+            onClick={() => setShowPaymentModal(false)}
+          >
+            <div
+              className="w-full max-w-md p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-editorial font-bold text-xl">
+                  {isGoddess ? 'Ajouter un paiement reçu' : 'Déclarer un paiement envoyé'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentModal(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
                 >
-                  {dogs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.username}
-                    </option>
-                  ))}
-                  <option value="__other__">Autre (contributeur externe)</option>
-                </select>
-                {effectivePaymentDogId === '__other__' && (
+                  Fermer
+                </button>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!sb) return;
+                  const isOther = isGoddess && effectivePaymentDogId === '__other__';
+                  const targetDogId = isGoddess
+                    ? isOther
+                      ? null
+                      : effectivePaymentDogId
+                    : currentUser && currentUser.id;
+                  const externalPayerName = isOther
+                    ? String((newPayment && newPayment.externalName) || '').trim() || 'Autre'
+                    : null;
+                  const amount = Number(newPayment && newPayment.amount);
+                  const method = String((newPayment && newPayment.method) || '').trim();
+                  const note = String((newPayment && newPayment.note) || '').trim();
+                  const paidAt =
+                    typeof todayIso === 'function'
+                      ? todayIso()
+                      : new Date().toISOString().slice(0, 10);
+
+                  const payload = {
+                    goddess_id: goddessId,
+                    dog_id: targetDogId,
+                    amount,
+                    method,
+                    note,
+                    paid_at: paidAt,
+                    added_by: safeAddedBy,
+                    status: isGoddess ? 'validated' : 'pending',
+                  };
+
+                  let { error } = await sb
+                    .from('payments')
+                    .insert(isOther ? { ...payload, payer_name: externalPayerName } : payload);
+
+                  if (error && /payer_name/i.test(error.message || '')) {
+                    const fallbackNote = isOther
+                      ? `[${externalPayerName}] ${note}`.trim()
+                      : note;
+                    const fb = await sb
+                      .from('payments')
+                      .insert({ ...payload, note: fallbackNote });
+                    error = fb.error;
+                  }
+
+                  if (error) return safeToast('Erreur : ' + error.message);
+
+                  if (isGoddess && targetDogId) {
+                    safeNotify(
+                      targetDogId,
+                      `La Déesse a enregistré un tribut de ${amount} € (${method}).`,
+                      'payment'
+                    );
+                  } else if (!isGoddess) {
+                    const dogName = (currentUser && currentUser.username) || 'Un chien';
+                    safeNotify(
+                      goddessId,
+                      `${dogName} a déclaré un paiement de ${amount} € (${method}).`,
+                      'payment'
+                    );
+                  }
+
+                  if (typeof setNewPayment === 'function') {
+                    setNewPayment({
+                      dogId: '',
+                      externalName: '',
+                      amount: '',
+                      method: '',
+                      note: '',
+                    });
+                  }
+                  setShowPaymentModal(false);
+                  safeToast(
+                    isGoddess ? 'Paiement enregistré !' : 'Paiement déclaré (en attente).'
+                  );
+                  safeReload();
+                }}
+                className="space-y-2.5"
+              >
+                {isGoddess && (
+                  <>
+                    <select
+                      value={effectivePaymentDogId}
+                      onChange={(e) =>
+                        setNewPayment &&
+                        setNewPayment((prev) => ({ ...(prev || {}), dogId: e.target.value }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                    >
+                      {dogs.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.username}
+                        </option>
+                      ))}
+                      <option value="__other__">Autre (contributeur externe)</option>
+                    </select>
+                    {effectivePaymentDogId === '__other__' && (
+                      <input
+                        type="text"
+                        placeholder="Nom du payeur externe (ex: Marc, Anonyme...)"
+                        value={(newPayment && newPayment.externalName) || ''}
+                        onChange={(e) =>
+                          setNewPayment &&
+                          setNewPayment((prev) => ({
+                            ...(prev || {}),
+                            externalName: e.target.value,
+                          }))
+                        }
+                        className="w-full bg-[#070708] border border-[#3d321c] rounded-xl px-3.5 py-2 text-sm"
+                      />
+                    )}
+                  </>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
                   <input
-                    type="text"
-                    placeholder="Nom du payeur externe (ex: Marc, Anonyme...)"
-                    value={(newPayment && newPayment.externalName) || ''}
+                    type="number"
+                    step="0.01"
+                    min="0.5"
+                    required
+                    placeholder="Montant €"
+                    value={(newPayment && newPayment.amount) || ''}
                     onChange={(e) =>
                       setNewPayment &&
-                      setNewPayment((prev) => ({ ...(prev || {}), externalName: e.target.value }))
+                      setNewPayment((prev) => ({ ...(prev || {}), amount: e.target.value }))
                     }
-                    className="w-full bg-[#070708] border border-[#3d321c] rounded-xl px-3.5 py-2 text-sm"
+                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
                   />
-                )}
-              </>
-            )}
+                  <input
+                    type="text"
+                    required
+                    placeholder="Plateforme (Revolut...)"
+                    value={(newPayment && newPayment.method) || ''}
+                    onChange={(e) =>
+                      setNewPayment &&
+                      setNewPayment((prev) => ({ ...(prev || {}), method: e.target.value }))
+                    }
+                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                step="0.01"
-                min="0.5"
-                required
-                placeholder="Montant €"
-                value={(newPayment && newPayment.amount) || ''}
-                onChange={(e) =>
-                  setNewPayment &&
-                  setNewPayment((prev) => ({ ...(prev || {}), amount: e.target.value }))
-                }
-                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Plateforme (Revolut...)"
-                value={(newPayment && newPayment.method) || ''}
-                onChange={(e) =>
-                  setNewPayment &&
-                  setNewPayment((prev) => ({ ...(prev || {}), method: e.target.value }))
-                }
-                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
-              />
+                <input
+                  type="text"
+                  placeholder="Motif (Tribut, Punition, Cadeau...)"
+                  value={(newPayment && newPayment.note) || ''}
+                  onChange={(e) =>
+                    setNewPayment &&
+                    setNewPayment((prev) => ({ ...(prev || {}), note: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
+                />
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold"
+                >
+                  {isGoddess ? 'Ajouter et valider' : 'Déclarer mon paiement'}
+                </button>
+              </form>
             </div>
-
-            <input
-              type="text"
-              placeholder="Motif (Tribut, Punition, Cadeau...)"
-              value={(newPayment && newPayment.note) || ''}
-              onChange={(e) =>
-                setNewPayment &&
-                setNewPayment((prev) => ({ ...(prev || {}), note: e.target.value }))
-              }
-              className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
-            />
-
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold"
-            >
-              {isGoddess ? 'Ajouter et valider' : 'Déclarer mon paiement'}
-            </button>
-          </form>
-        </section>
+          </div>
+        )}
 
         <section className="space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
@@ -491,7 +551,9 @@
         {renderHistory(
           'Historique des paiements',
           historyList.length,
-          isGoddess ? historyOpen && historyOpen.accountingPayments : historyOpen && historyOpen.dogPayments,
+          isGoddess
+            ? historyOpen && historyOpen.accountingPayments
+            : historyOpen && historyOpen.dogPayments,
           () => toggleHistory && toggleHistory(isGoddess ? 'accountingPayments' : 'dogPayments'),
           historyList.length === 0 ? (
             <p className="text-xs text-[#9e947f]">Aucun paiement traité.</p>
