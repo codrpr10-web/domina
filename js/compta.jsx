@@ -1,5 +1,5 @@
 (function () {
-  const { useState } = window.React || React;
+  const { useState, useEffect, useMemo } = window.React || React;
 
   function ComptaSection(props) {
     const {
@@ -39,6 +39,7 @@
     const [showExportModal, setShowExportModal] = useState(false);
     const [showPaymentModal, setShowPaymentModal] = useState(false);
     const [showAllMonths, setShowAllMonths] = useState(false);
+    const [historyStatusFilter, setHistoryStatusFilter] = useState('all'); // all | validated | rejected
 
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
@@ -48,6 +49,18 @@
     const csvRows = Array.isArray(filteredValidatedPayments) ? filteredValidatedPayments : [];
     const pendingList = Array.isArray(pendingPaymentsList) ? pendingPaymentsList : [];
     const historyList = Array.isArray(historyPaymentsList) ? historyPaymentsList : [];
+
+    useEffect(() => {
+      if (!showExportModal && !showPaymentModal) return;
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          setShowExportModal(false);
+          setShowPaymentModal(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [showExportModal, showPaymentModal]);
 
     const safeToast = (msg) => {
       if (typeof showToast === 'function') showToast(msg);
@@ -74,6 +87,26 @@
       const dog = dogs.find((u) => u.id === payment.dog_id);
       return (dog && dog.username) || payment.payer_name || 'Autre';
     };
+
+    const exportFilterLabel = useMemo(() => {
+      if (!csvDogFilter || csvDogFilter === 'all') return null;
+      if (csvDogFilter === '__other__') return 'Tous les externes';
+      const dog = dogs.find((d) => d.id === csvDogFilter);
+      if (dog) return dog.username;
+      const ext = externals.find((e) => e.id === csvDogFilter);
+      if (ext) return `Externe : ${ext.username}`;
+      return 'Filtre actif';
+    }, [csvDogFilter, dogs, externals]);
+
+    const pendingSubtotal = useMemo(
+      () => pendingList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0),
+      [pendingList]
+    );
+
+    const filteredHistory = useMemo(() => {
+      if (historyStatusFilter === 'all') return historyList;
+      return historyList.filter((p) => p.status === historyStatusFilter);
+    }, [historyList, historyStatusFilter]);
 
     const renderHistory = (title, count, open, onToggle, children) => {
       if (CollapsibleHistory) {
@@ -147,6 +180,34 @@
                   <span className="truncate">Export compta ({csvRows.length})</span>
                 </button>
               </div>
+
+              {exportFilterLabel && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0b0b0e] border border-[#3d321c] text-xs">
+                  <span className="text-[#c7bea9] truncate">
+                    Filtre export actif :{' '}
+                    <strong className="text-[#e7c86b]">{exportFilterLabel}</strong> ({csvRows.length})
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleExportPaymentsCsv && handleExportPaymentsCsv()}
+                      className="text-[#e7c86b] font-bold underline"
+                    >
+                      Exporter
+                    </button>
+                    {typeof setCsvDogFilter === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => setCsvDogFilter('all')}
+                        className="text-[#9e947f] hover:text-[#f7f3e8]"
+                        aria-label="Réinitialiser le filtre export"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {showExportModal && (
@@ -541,9 +602,16 @@
         )}
 
         <section className="space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
-            Paiements en attente ({pendingList.length})
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
+              Paiements en attente ({pendingList.length})
+            </h3>
+            {pendingList.length > 0 && (
+              <span className="text-xs font-bold text-[#e7c86b] tabular-nums">
+                {pendingSubtotal} €
+              </span>
+            )}
+          </div>
           {pendingList.length === 0 ? (
             <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">
               Aucun paiement en attente.
@@ -557,11 +625,17 @@
                   className="p-4 rounded-2xl bg-[#111114] border border-amber-700/35 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
-                    <div className="font-bold text-sm tabular-nums">
-                      {p.amount} €{' '}
-                      <span className="text-xs font-normal text-[#9e947f]">via {p.method}</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-sm tabular-nums text-[#f7f3e8]">
+                        {p.amount} €
+                      </span>
+                      {p.method && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold">
+                          {p.method}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-xs text-[#9e947f] truncate">
+                    <div className="text-xs text-[#9e947f] line-clamp-2 mt-0.5">
                       {payerLabel} • {p.note || 'Tribut'} • {p.paid_at}
                     </div>
                   </div>
@@ -629,44 +703,74 @@
 
         {renderHistory(
           'Historique des paiements',
-          historyList.length,
+          filteredHistory.length,
           isGoddess
             ? historyOpen && historyOpen.accountingPayments
             : historyOpen && historyOpen.dogPayments,
           () => toggleHistory && toggleHistory(isGoddess ? 'accountingPayments' : 'dogPayments'),
-          historyList.length === 0 ? (
-            <p className="text-xs text-[#9e947f]">Aucun paiement traité.</p>
-          ) : (
-            historyList.map((p) => {
-              const payerLabel = getPayerLabel(p);
-              const isVal = p.status === 'validated';
-              return (
-                <div
-                  key={p.id}
-                  className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm tabular-nums">
-                      {p.amount} €{' '}
-                      <span className="text-xs font-normal text-[#9e947f]">via {p.method}</span>
-                    </div>
-                    <div className="text-xs text-[#9e947f] truncate">
-                      {payerLabel} • {p.note || 'Tribut'} • {p.paid_at}
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[11px] px-2 py-0.5 rounded-full border font-bold shrink-0 ${
-                      isVal
-                        ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
-                        : 'bg-rose-950/70 border-rose-800/60 text-rose-200'
+          <>
+            {historyList.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap mb-2">
+                {[
+                  { id: 'all', label: 'Tous' },
+                  { id: 'validated', label: 'Validés' },
+                  { id: 'rejected', label: 'Refusés' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setHistoryStatusFilter(tab.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                      historyStatusFilter === tab.id
+                        ? 'gold-btn border-transparent'
+                        : 'bg-[#111114] border-[#2c2518] text-[#c7bea9]'
                     }`}
                   >
-                    {isVal ? 'Validé' : 'Refusé'}
-                  </span>
-                </div>
-              );
-            })
-          )
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {filteredHistory.length === 0 ? (
+              <p className="text-xs text-[#9e947f]">Aucun paiement traité.</p>
+            ) : (
+              filteredHistory.map((p) => {
+                const payerLabel = getPayerLabel(p);
+                const isVal = p.status === 'validated';
+                return (
+                  <div
+                    key={p.id}
+                    className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm tabular-nums text-[#f7f3e8]">
+                          {p.amount} €
+                        </span>
+                        {p.method && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold">
+                            {p.method}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#9e947f] line-clamp-2 mt-0.5">
+                        {payerLabel} • {p.note || 'Tribut'} • {p.paid_at}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-full border font-bold shrink-0 ${
+                        isVal
+                          ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                          : 'bg-rose-950/70 border-rose-800/60 text-rose-200'
+                      }`}
+                    >
+                      {isVal ? 'Validé' : 'Refusé'}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </>
         )}
       </div>
     );
