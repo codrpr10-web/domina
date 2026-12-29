@@ -44,6 +44,7 @@
     <script src="./js/supabase.js"></script>
     <script src="./js/helpers.js"></script>
     <script src="./js/error-boundary.js"></script>
+    <script src="./js/storage.js"></script>
    <script type="text/babel" src="./js/icons.js"></script>
     <script type="text/babel">
 
@@ -51,21 +52,6 @@
     const ReactGlobal = window.React;
     const ReactDOMGlobal = window.ReactDOM;
     const { useState, useEffect, useMemo, useRef } = ReactGlobal;
-
-    const loadOfflineQueue = () => {
-      try {
-        const raw = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-        return Array.isArray(raw) ? raw : [];
-      } catch {
-        return [];
-      }
-    };
-
-    const saveOfflineQueue = (queue) => {
-      try {
-        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
-      } catch (_) {}
-    };
 
     const isNetworkOrOfflineError = (err) => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
