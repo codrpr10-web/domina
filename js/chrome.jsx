@@ -1,4 +1,7 @@
 (function () {
+  const renderIcon = (Comp, className) =>
+    typeof Comp === 'function' ? <Comp className={className} /> : null;
+
   function AppChromeHeader(props) {
     const {
       isGoddess,
@@ -24,6 +27,7 @@
     } = props || {};
 
     const I = Icons || window.Icons || {};
+    const dogs = Array.isArray(linkedDogs) ? linkedDogs : [];
 
     return (
       <header className="bg-[#0b0b0d]/95 border-b border-[#2c2518] sticky top-0 z-30 backdrop-blur-md ios-safe-top">
@@ -36,11 +40,9 @@
                   : 'bg-[#1a1316] text-[#f0b6c5] border border-[#6e3a4c]/60'
               }`}
             >
-              {isGoddess ? (
-                <I.Crown className="w-5 h-5" />
-              ) : (
-                <I.Heart className="w-5 h-5" />
-              )}
+              {isGoddess
+                ? renderIcon(I.Crown, 'w-5 h-5')
+                : renderIcon(I.Heart, 'w-5 h-5')}
             </div>
             <div className="min-w-0">
               <div className="font-editorial text-lg font-bold leading-tight truncate gold-text">
@@ -53,14 +55,14 @@
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            {isGoddess && linkedDogs.length > 0 && (
+            {isGoddess && dogs.length > 0 && (
               <select
                 value={selectedDogId || ''}
-                onChange={(e) => setSelectedDogId(e.target.value)}
+                onChange={(e) => setSelectedDogId?.(e.target.value)}
                 aria-label="Sélectionner un chien"
                 className="bg-[#111114] border border-[#3d321c] rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#f7f3e8] max-w-[140px]"
               >
-                {linkedDogs.map((d) => (
+                {dogs.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.username}
                   </option>
@@ -110,11 +112,11 @@
 
             <button
               type="button"
-              onClick={() => setNotifOpen((o) => !o)}
+              onClick={() => setNotifOpen?.((o) => !o)}
               aria-label="Notifications"
               className="relative p-2 rounded-xl bg-[#111114] border border-[#2c2518] text-[#e7c86b] hover:border-[#d4af37]/60"
             >
-              <I.Bell className="w-4 h-4" />
+              {renderIcon(I.Bell, 'w-4 h-4')}
               {unreadNotificationsCount > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full gold-btn text-[10px] font-black flex items-center justify-center tabular-nums">
                   {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
@@ -124,12 +126,12 @@
 
             <button
               type="button"
-              onClick={() => setNotifSettingsOpen(true)}
+              onClick={() => setNotifSettingsOpen?.(true)}
               aria-label="Préférences de notifications"
               title="Préférences de notifications"
               className="p-2 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] hover:text-[#f7f3e8]"
             >
-              <I.Settings className="w-4 h-4" />
+              {renderIcon(I.Settings, 'w-4 h-4')}
             </button>
 
             <button
@@ -139,7 +141,10 @@
               aria-label="Actualiser"
               className="p-2 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] hover:text-[#f7f3e8] disabled:opacity-50"
             >
-              <I.RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              {renderIcon(
+                I.RefreshCw || I.Refresh,
+                `w-4 h-4 ${refreshing ? 'animate-spin' : ''}`
+              )}
             </button>
 
             <button
@@ -148,7 +153,7 @@
               aria-label="Déconnexion"
               className="p-2 rounded-xl bg-[#111114] border border-[#2c2518] text-[#c7bea9] hover:text-rose-300"
             >
-              <I.LogOut className="w-4 h-4" />
+              {renderIcon(I.LogOut, 'w-4 h-4')}
             </button>
           </div>
         </div>
@@ -159,21 +164,22 @@
   function AppBottomNav(props) {
     const { navItems, activeTab, setActiveTab, Icons } = props || {};
     const I = Icons || window.Icons || {};
+    const fallbackIcon = I.RefreshCw || I.Refresh || I.Home || null;
 
     return (
       <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#0b0b0d]/95 border-t border-[#2c2518] backdrop-blur-md ios-safe-bottom">
         <div className="max-w-xl mx-auto grid grid-cols-6">
           {(navItems || []).map((item) => {
             const IconComp =
-              typeof item.icon === 'function'
-                ? item.icon
-                : I[item.icon] || I.Sparkles;
+              (typeof item.icon === 'function' && item.icon) ||
+              (item.icon && typeof I[item.icon] === 'function' && I[item.icon]) ||
+              fallbackIcon;
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => setActiveTab?.(item.id)}
                 className={`relative py-2.5 px-0.5 flex flex-col items-center justify-center gap-1 transition ${
                   active
                     ? 'text-[#f3e1a6]'
@@ -184,7 +190,7 @@
                   <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-[#e7c86b]" />
                 )}
                 <div className="relative">
-                  {IconComp && <IconComp className="w-5 h-5" />}
+                  {renderIcon(IconComp, 'w-5 h-5')}
                   {item.badge > 0 && (
                     <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">
                       {item.badge}
