@@ -34,7 +34,22 @@
     }
   };
 
+  const loadBootCache = (userId) => {
+    try {
+      if (!userId) return null;
+      const raw = localStorage.getItem(`${BOOT_CACHE_PREFIX}${userId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+    } catch (err) {
+      console.warn('LOAD_BOOT_CACHE_ERR:', err);
+      return null;
+    }
+  };
+
   window.loadOfflineQueue = loadOfflineQueue;
   window.saveOfflineQueue = saveOfflineQueue;
   window.saveBootCache = saveBootCache;
+  window.loadBootCache = loadBootCache;
 })();
