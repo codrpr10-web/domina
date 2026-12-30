@@ -1,5 +1,9 @@
 (function () {
+  // =========================================================
+  // COMPOSANT PRINCIPAL : Section Roue & Punitions
+  // =========================================================
   function WheelSection(props) {
+    // Récupération des données et fonctions envoyées depuis index.html
     const {
       isGoddess,
       goddessId,
@@ -34,6 +38,7 @@
       loadAllData,
     } = props || {};
 
+    // Sécurisation des tableaux et du client Supabase
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
     const wheelList = Array.isArray(wheels) ? wheels : [];
@@ -44,6 +49,9 @@
       ? activeWheel.segments
       : [];
 
+    // ---------------------------------------------------------
+    // Petites fonctions d'aide (toasts, notifications, reload)
+    // ---------------------------------------------------------
     const safeToast = (msg) => {
       if (typeof showToast === 'function') showToast(msg);
     };
@@ -66,6 +74,9 @@
       }
     };
 
+    // ---------------------------------------------------------
+    // Helpers d'affichage (titres de section et historique)
+    // ---------------------------------------------------------
     const renderHeader = (icon, iconClass, title, count) => {
       if (SectionHeader) {
         return (
@@ -109,16 +120,22 @@
       );
     };
 
+    // Raccourcis vers les icônes
     const DiscIcon = Icons && Icons.Disc ? Icons.Disc : null;
     const ShieldIcon = Icons && Icons.Shield ? Icons.Shield : null;
     const TrashIcon = Icons && Icons.Trash ? Icons.Trash : null;
 
+    // =========================================================
+    // VUE DÉESSE
+    // =========================================================
     if (isGoddess) {
       return (
         <div className="space-y-6">
+          {/* --- 1. BLOC PRINCIPAL : Lancer la roue des punitions --- */}
           <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
             {renderHeader(DiscIcon, 'text-[#e5c158]', 'Roue des Punitions')}
 
+            {/* Alerte si des tirages sont en attente */}
             {pendingList.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-[#1c1509] border border-[#d4af37]/50 text-xs text-[#f3e1a6]">
                 <strong>{pendingList.length} tirage(s) en attente.</strong> Motif :{' '}
@@ -126,6 +143,7 @@
               </div>
             )}
 
+            {/* Choix de la roue et du chien ciblé */}
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={(activeWheel && activeWheel.id) || ''}
@@ -153,6 +171,7 @@
               </select>
             </div>
 
+            {/* Composant visuel qui fait tourner la roue */}
             {activeWheel && PunishmentWheelSpinner && (
               <PunishmentWheelSpinner
                 wheel={activeWheel}
@@ -163,10 +182,12 @@
             )}
           </section>
 
+          {/* --- 2. BLOC : Gérer les roues et leurs segments --- */}
           <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-editorial font-bold text-xl">Gérer mes roues</h3>
               <div className="flex items-center gap-1.5">
+                {/* Bouton : définir la roue active par défaut */}
                 {activeWheel && !activeWheel.is_default && (
                   <button
                     type="button"
@@ -189,6 +210,7 @@
                   </button>
                 )}
 
+                {/* Bouton : supprimer la roue active (si non par défaut) */}
                 {activeWheel && !activeWheel.is_default && wheelList.length > 1 && (
                   <button
                     type="button"
@@ -218,6 +240,7 @@
               </div>
             </div>
 
+            {/* Formulaire : créer une nouvelle roue */}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -257,8 +280,10 @@
               </button>
             </form>
 
+            {/* Gestion des segments de la roue sélectionnée */}
             {activeWheel && (
               <div className="space-y-3 pt-2 border-t border-[#2c2518]">
+                {/* Formulaire : ajouter un segment */}
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -304,6 +329,7 @@
                   </button>
                 </form>
 
+                {/* Liste des segments existants + suppression */}
                 <div className="space-y-1.5">
                   {segments.map((seg) => (
                     <div
@@ -339,6 +365,7 @@
             )}
           </section>
 
+          {/* --- 3. BLOC : Modèles de punitions prédéfinies --- */}
           <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
             <h3 className="font-editorial font-bold text-xl">Modèles de punitions</h3>
             <form onSubmit={handleAddPreset} className="flex gap-2">
@@ -384,6 +411,7 @@
             )}
           </section>
 
+          {/* --- 4. BLOC : Historique des punitions (Déesse) --- */}
           {renderHistory(
             'Historique des punitions',
             logs.length,
@@ -443,6 +471,9 @@
       );
     }
 
+    // =========================================================
+    // VUE CHIEN
+    // =========================================================
     return (
       <div className="space-y-6">
         <section className="space-y-3">
@@ -474,6 +505,7 @@
                       {log.reason} • {log.date_label}
                     </div>
                   </div>
+                  {/* Badge de statut : Validée / Attente Déesse / En cours */}
                   <span
                     className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${
                       log.status === 'validated'
@@ -491,6 +523,7 @@
                   </span>
                 </div>
 
+                {/* Bouton pour déclarer la punition effectuée */}
                 {log.status !== 'validated' && log.status !== 'dog_done' && (
                   <button
                     type="button"
@@ -527,5 +560,6 @@
     );
   }
 
+  // Exposition globale pour index.html
   window.WheelSection = WheelSection;
 })();
