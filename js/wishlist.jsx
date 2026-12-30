@@ -22,6 +22,29 @@
     return null;
   }
 
+  function formatReservedLabel(w, { isGoddess, currentUserId, memberNamesById }) {
+    if (!w?.is_reserved || w?.is_fulfilled) return null;
+
+    const isSelf = Boolean(w.reserved_by && currentUserId && w.reserved_by === currentUserId);
+    const memberName =
+      (w.reserved_by && memberNamesById?.[w.reserved_by]) ||
+      (isSelf ? 'toi' : null) ||
+      (w.reserved_by ? `Membre ${String(w.reserved_by).slice(0, 6)}` : null);
+
+    const dateStr = w.reserved_at
+      ? new Date(w.reserved_at).toLocaleDateString('fr-FR', {
+          day: '2-digit',
+          month: '2-digit',
+        })
+      : null;
+
+    if (isGoddess) {
+      return `Réservé${memberName ? ` par ${memberName}` : ''}${dateStr ? ` · ${dateStr}` : ''}`;
+    }
+
+    return isSelf ? 'Réservé par toi' : 'Réservé';
+  }
+
   const WishlistSection = ({
     isGoddess,
     goddessId,
@@ -38,6 +61,8 @@
     handleUpdateWishlistPriority,
     onReserveWish,
     handleReserveWish,
+    currentUserId = null,
+    memberNamesById = {},
     hideInlineForm = false,
     hideHeader = false,
   }) => {
@@ -163,7 +188,7 @@
           .from('wishlist_items')
           .update({ is_reserved: nextReserved })
           .eq('id', w.id)
-          .select('id, is_reserved')
+          .select('id, is_reserved, reserved_by, reserved_at')
           .maybeSingle();
 
         if (error) {
@@ -274,6 +299,11 @@
             {visibleWishlist.map((w) => {
               const safeHref = getSafeHttpUrl(w.url, toUrl);
               const isReserved = Boolean(w.is_reserved);
+              const reservedLabel = formatReservedLabel(w, {
+                isGoddess,
+                currentUserId,
+                memberNamesById,
+              });
 
               return (
                 <div
@@ -301,9 +331,9 @@
                             {w.price} €
                           </span>
                         )}
-                        {isReserved && !w.is_fulfilled && (
+                        {reservedLabel && (
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-700/50 text-emerald-300 font-bold">
-                            Réservé
+                            {reservedLabel}
                           </span>
                         )}
                       </div>
