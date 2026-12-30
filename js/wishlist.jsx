@@ -24,6 +24,8 @@
     normalizeUrl: normalizeUrlProp,
     renderPriorityBadge,
     handleUpdateWishlistPriority,
+    hideInlineForm = false,
+    hideHeader = false,
   }) => {
     const [statusFilter, setStatusFilter] = useState('all'); // all | active | urgent | fulfilled
     const [sortBy, setSortBy] = useState('priority'); // priority | price_asc | price_desc | recent
@@ -133,12 +135,14 @@
 
     return (
       <section className="space-y-4">
-        <h2 className="font-editorial font-bold text-xl flex items-center gap-2">
-          {GiftIcon && <GiftIcon className="w-5 h-5 text-[#e5c158]" />}
-          Wishlist
-        </h2>
+        {!hideHeader && (
+          <h2 className="font-editorial font-bold text-xl flex items-center gap-2">
+            {GiftIcon && <GiftIcon className="w-5 h-5 text-[#e5c158]" />}
+            Wishlist
+          </h2>
+        )}
 
-        {isGoddess && (
+        {isGoddess && !hideInlineForm && (
           <form
             onSubmit={handleAddWish}
             className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
@@ -148,14 +152,14 @@
                 type="text"
                 required
                 placeholder="Article souhaité"
-                value={newWish.title}
+                value={newWish?.title ?? ''}
                 onChange={(e) => setNewWish({ ...newWish, title: e.target.value })}
                 className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm min-w-0"
               />
               <input
                 type="text"
                 placeholder="Prix €"
-                value={newWish.price}
+                value={newWish?.price ?? ''}
                 onChange={(e) => setNewWish({ ...newWish, price: e.target.value })}
                 className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm min-w-0"
               />
@@ -164,12 +168,12 @@
               <input
                 type="text"
                 placeholder="Lien boutique"
-                value={newWish.url}
+                value={newWish?.url ?? ''}
                 onChange={(e) => setNewWish({ ...newWish, url: e.target.value })}
                 className="col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm min-w-0"
               />
               <select
-                value={newWish.priority}
+                value={newWish?.priority || 'normal'}
                 onChange={(e) => setNewWish({ ...newWish, priority: e.target.value })}
                 className="bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-2 text-xs min-w-0"
               >
