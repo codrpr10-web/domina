@@ -174,7 +174,7 @@
 
         if (!rpcError) {
           if (!rpcOk) {
-            notifyToast?.('Aucune ligne mise à jour (article introuvable).');
+            notifyToast?.('Action refusée ou article introuvable.');
             return;
           }
           notifyToast?.(nextReserved ? 'Article réservé.' : 'Réservation retirée.');
@@ -184,9 +184,13 @@
 
         console.error('Wishlist RPC reserve error:', rpcError);
 
+        const updatePayload = nextReserved
+          ? { is_reserved: true }
+          : { is_reserved: false, reserved_by: null, reserved_at: null };
+
         const { data, error } = await sbClient
           .from('wishlist_items')
-          .update({ is_reserved: nextReserved })
+          .update(updatePayload)
           .eq('id', w.id)
           .select('id, is_reserved, reserved_by, reserved_at')
           .maybeSingle();
@@ -299,6 +303,10 @@
             {visibleWishlist.map((w) => {
               const safeHref = getSafeHttpUrl(w.url, toUrl);
               const isReserved = Boolean(w.is_reserved);
+              const isReservedByMe = Boolean(
+                w.reserved_by && currentUserId && w.reserved_by === currentUserId
+              );
+              const canCancelReserve = isReserved && (isReservedByMe || !w.reserved_by);
               const reservedLabel = formatReservedLabel(w, {
                 isGoddess,
                 currentUserId,
@@ -364,20 +372,45 @@
                     {!isGoddess && !w.is_fulfilled && (
                       <button
                         type="button"
-                        disabled={reservingId === w.id}
+                        disabled={reservingId === w.id || (isReserved && !canCancelReserve)}
                         onClick={() => handleToggleReserve(w)}
+                        title={
+                          isReserved && !canCancelReserve
+                            ? 'Réservé par un autre membre'
+                            : canCancelReserve
+                            ? 'Annuler ma réservation'
+                            : 'Réserver cet article'
+                        }
                         className={`px-3 py-2 rounded-xl text-xs font-bold border transition shrink-0 whitespace-nowrap ${
-                          isReserved
-                            ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                          isReserved && !canCancelReserve
+                            ? 'bg-[#141418] border-[#2c2518] text-[#7a7160] cursor-not-allowed'
+                            : canCancelReserve
+                            ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300 hover:border-rose-500/60 hover:text-rose-200'
                             : 'bg-[#18181d] border-[#3d321c] text-[#f7f3e8] hover:border-[#e5c158]/60'
                         }`}
                       >
-                        {isReserved ? 'Réservé ✓' : 'Réserver'}
+                        {reservingId === w.id
+                          ? '...'
+                          : isReserved
+                          ? canCancelReserve
+                            ? 'Annuler'
+                            : 'Réservé ✓'
+                          : 'Réserver'}
                       </button>
                     )}
 
                     {isGoddess && (
                       <>
+                        {isReserved && !w.is_fulfilled && (
+                          <button
+                            type="button"
+                            disabled={reservingId === w.id}
+                            onClick={() => handleToggleReserve(w)}
+                            className="px-2.5 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-[11px] font-semibold text-[#c7bea9] hover:text-rose-300 shrink-0 whitespace-nowrap"
+                          >
+                            {reservingId === w.id ? '...' : 'Libérer'}
+                          </button>
+                        )}
                         {!w.is_fulfilled && (
                           <select
                             value={w.priority || 'normal'}
