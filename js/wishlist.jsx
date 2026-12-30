@@ -10,6 +10,18 @@
     'Peu important': 2,
   };
 
+  function getSafeHttpUrl(rawUrl, normalizeUrl) {
+    const raw = String(rawUrl || '').trim();
+    if (!raw) return null;
+    const normalized =
+      typeof normalizeUrl === 'function' ? String(normalizeUrl(raw) || '').trim() : raw;
+    if (/^https?:\/\//i.test(normalized)) return normalized;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(normalized)) {
+      return `https://${normalized}`;
+    }
+    return null;
+  }
+
   const WishlistSection = ({
     isGoddess,
     goddessId,
@@ -24,13 +36,17 @@
     normalizeUrl: normalizeUrlProp,
     renderPriorityBadge,
     handleUpdateWishlistPriority,
+    onReserveWish,
+    handleReserveWish,
     hideInlineForm = false,
     hideHeader = false,
   }) => {
     const [statusFilter, setStatusFilter] = useState('all'); // all | active | urgent | fulfilled
+    const [reservedIds, setReservedIds] = useState([]);
 
     const sbClient = sbProp || window.sb;
     const notifyToast = showToastProp || window.showToast;
+    const reserveHandler = onReserveWish || handleReserveWish;
     const toUrl =
       normalizeUrlProp ||
       window.normalizeUrl ||
@@ -78,12 +94,13 @@
         parsedPrice = num;
       }
 
+      const safeUrl = getSafeHttpUrl(newWish?.url, toUrl);
       const ok = await runSb(
         sbClient.from('wishlist_items').insert({
           goddess_id: goddessId,
           title: String(newWish?.title || '').trim(),
           price: parsedPrice,
-          url: toUrl(newWish?.url),
+          url: safeUrl || null,
           priority: newWish?.priority || 'normal',
         }),
         'Envie ajoutée.'
@@ -106,6 +123,18 @@
       if (!sbClient || !runSb) return;
       await runSb(sbClient.from('wishlist_items').delete().eq('id', w.id));
       loadAllData?.(false);
+    };
+
+    const handleToggleReserve = async (w) => {
+      if (typeof reserveHandler === 'function') {
+        await reserveHandler(w);
+        return;
+      }
+      const alreadyReserved = Boolean(w.is_reserved || reservedIds.includes(w.id));
+      setReservedIds((prev) =>
+        prev.includes(w.id) ? prev.filter((id) => id !== w.id) : [...prev, w.id]
+      );
+      notifyToast?.(alreadyReserved ? 'Réservation retirée.' : 'Article marqué comme réservé.');
     };
 
     const GiftIcon = Icons?.Gift;
@@ -195,47 +224,69 @@
           </div>
         ) : (
           <div className="space-y-2.5">
-            {visibleWishlist.map((w) => (
-              <div
-                key={w.id}
-                className={`p-4 rounded-2xl bg-[#111114] border ${
-                  w.is_fulfilled ? 'border-emerald-800/40 opacity-60' : 'border-[#2c2518]'
-                } space-y-3`}
-              >
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className={`font-bold text-sm break-words ${
-                        w.is_fulfilled ? 'line-through text-[#9e947f]' : 'text-[#f7f3e8]'
-                      }`}
-                    >
-                      {w.title}
+            {visibleWishlist.map((w) => {
+              const safeHref = getSafeHttpUrl(w.url, toUrl);
+              const isReserved = Boolean(w.is_reserved || reservedIds.includes(w.id));
+
+              return (
+                <div
+                  key={w.id}
+                  className={`p-4 rounded-2xl bg-[#111114] border ${
+                    w.is_fulfilled ? 'border-emerald-800/40 opacity-60' : 'border-[#2c2518]'
+                  } space-y-3`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={`font-bold text-sm break-words ${
+                          w.is_fulfilled ? 'line-through text-[#9e947f]' : 'text-[#f7f3e8]'
+                        }`}
+                      >
+                        {w.title}
+                      </div>
+                      {w.price !== null && w.price !== undefined && w.price !== '' && (
+                        <div className="text-xs text-[#e7c86b] font-semibold mt-0.5 tabular-nums">
+                          {w.price} €
+                        </div>
+                      )}
                     </div>
-                    {w.price !== null && w.price !== undefined && w.price !== '' && (
-                      <div className="text-xs text-[#e7c86b] font-semibold mt-0.5 tabular-nums">
-                        {w.price} €
+                    {typeof renderPriorityBadge === 'function' && (
+                      <div className="shrink-0 whitespace-nowrap">
+                        {renderPriorityBadge(w)}
                       </div>
                     )}
                   </div>
-                  {typeof renderPriorityBadge === 'function' && (
-                    <div className="shrink-0 whitespace-nowrap">
-                      {renderPriorityBadge(w)}
-                    </div>
-                  )}
-                </div>
 
-                {(w.url || isGoddess) && (
-                  <div className="flex items-center gap-2 pt-2.5 border-t border-[#2c2518]">
-                    {w.url && (
+                  <div className="flex items-center gap-2 pt-2.5 border-t border-[#2c2518] flex-wrap">
+                    {safeHref ? (
                       <a
-                        href={toUrl(w.url)}
+                        href={safeHref}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="px-3 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-semibold text-[#e7c86b] shrink-0 whitespace-nowrap"
                       >
                         Voir
                       </a>
+                    ) : (
+                      <span className="px-2.5 py-2 rounded-xl bg-[#141418] border border-[#2c2518] text-[11px] text-[#7a7160] shrink-0 whitespace-nowrap">
+                        Sans lien
+                      </span>
                     )}
+
+                    {!isGoddess && !w.is_fulfilled && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleReserve(w)}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold border transition shrink-0 whitespace-nowrap ${
+                          isReserved
+                            ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                            : 'bg-[#18181d] border-[#3d321c] text-[#f7f3e8] hover:border-[#e5c158]/60'
+                        }`}
+                      >
+                        {isReserved ? 'Réservé ✓' : 'Réserver'}
+                      </button>
+                    )}
+
                     {isGoddess && (
                       <>
                         {!w.is_fulfilled && (
@@ -269,9 +320,9 @@
                       </>
                     )}
                   </div>
-                )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
