@@ -42,7 +42,6 @@
     hideHeader = false,
   }) => {
     const [statusFilter, setStatusFilter] = useState('all'); // all | active | urgent | fulfilled
-    const [reservedIds, setReservedIds] = useState([]);
     const [reservingId, setReservingId] = useState(null);
 
     const sbClient = sbProp || window.sb;
@@ -108,57 +107,61 @@
       );
       if (ok) {
         setNewWish({ title: '', price: '', url: '', priority: 'normal' });
-        loadAllData?.(false);
+        await loadAllData?.(false);
       }
     };
 
     const handleToggleFulfilled = async (w) => {
       if (!sbClient || !runSb) return;
-      await runSb(
+      const ok = await runSb(
         sbClient.from('wishlist_items').update({ is_fulfilled: !w.is_fulfilled }).eq('id', w.id)
       );
-      loadAllData?.(false);
+      if (ok) await loadAllData?.(false);
     };
 
     const handleDeleteWish = async (w) => {
       if (!sbClient || !runSb) return;
-      await runSb(sbClient.from('wishlist_items').delete().eq('id', w.id));
-      loadAllData?.(false);
+      const ok = await runSb(sbClient.from('wishlist_items').delete().eq('id', w.id));
+      if (ok) await loadAllData?.(false);
     };
 
     const handleToggleReserve = async (w) => {
       if (reservingId === w.id) return;
-      const alreadyReserved = Boolean(w.is_reserved || reservedIds.includes(w.id));
-      const nextReserved = !alreadyReserved;
+      const nextReserved = !Boolean(w.is_reserved);
 
       setReservingId(w.id);
       try {
         if (typeof reserveHandler === 'function') {
           await reserveHandler(w, nextReserved);
-          loadAllData?.(false);
+          await loadAllData?.(false);
           return;
         }
 
-        if (sbClient && typeof runSb === 'function') {
-          const ok = await runSb(
-            sbClient
-              .from('wishlist_items')
-              .update({ is_reserved: nextReserved })
-              .eq('id', w.id),
-            nextReserved ? 'Article réservé.' : 'Réservation retirée.'
-          );
-          if (ok) {
-            loadAllData?.(false);
-            return;
-          }
+        if (!sbClient) {
+          notifyToast?.('Client Supabase indisponible.');
+          return;
         }
 
-        setReservedIds((prev) =>
-          nextReserved ? [...prev, w.id] : prev.filter((id) => id !== w.id)
-        );
-        notifyToast?.(
-          nextReserved ? 'Article marqué comme réservé (local).' : 'Réservation retirée.'
-        );
+        const { data, error } = await sbClient
+          .from('wishlist_items')
+          .update({ is_reserved: nextReserved })
+          .eq('id', w.id)
+          .select('id, is_reserved')
+          .maybeSingle();
+
+        if (error) {
+          console.error('Wishlist reserve error:', error);
+          notifyToast?.('Réservation refusée : ' + error.message);
+          return;
+        }
+
+        if (!data) {
+          notifyToast?.('Aucune ligne mise à jour (RLS Supabase ou id introuvable).');
+          return;
+        }
+
+        notifyToast?.(nextReserved ? 'Article réservé.' : 'Réservation retirée.');
+        await loadAllData?.(false);
       } finally {
         setReservingId(null);
       }
@@ -253,7 +256,7 @@
           <div className="space-y-2.5">
             {visibleWishlist.map((w) => {
               const safeHref = getSafeHttpUrl(w.url, toUrl);
-              const isReserved = Boolean(w.is_reserved || reservedIds.includes(w.id));
+              const isReserved = Boolean(w.is_reserved);
 
               return (
                 <div
