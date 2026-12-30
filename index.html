@@ -227,12 +227,18 @@
             )[0];
           }
         }
-          if (!forGoddess) {
+         if (!forGoddess) {
+          const todayMissed = list.find(
+            (i) => i.date_label === today && (i.status === 'missed' || i.is_overdue)
+          );
           const todayRejected = list.find((i) => i.date_label === today && i.status === 'rejected');
           const hasTodayActiveOrDone = list.some(
             (i) => i.date_label === today && ['pending', 'submitted', 'validated'].includes(i.status)
           );
-          if (todayRejected && !hasTodayActiveOrDone) return todayRejected;
+          if (!hasTodayActiveOrDone) {
+            if (todayRejected) return todayRejected;
+            if (todayMissed) return todayMissed;
+          }
         }
         return [...list].sort((a, b) => {
           const aToday = a.date_label === today ? 1 : 0;
