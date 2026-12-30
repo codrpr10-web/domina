@@ -51,10 +51,11 @@
       ? activeWheel.segments
       : [];
 
-    // [STATE-UI] Onglet Déesse actif ('wheel' | 'manage' | 'presets') et filtres
+    // [STATE-UI] Onglet Déesse actif ('wheel' | 'manage' | 'presets'), filtres et verrou d'action
     const [goddessPanel, setGoddessPanel] = useState('wheel');
     const [logDogFilter, setLogDogFilter] = useState('all');
     const [logStatusFilter, setLogStatusFilter] = useState('all');
+    const [busyLogId, setBusyLogId] = useState(null);
 
     // [HELPERS] Wrappers sûrs pour toast, notification et rechargement
     const safeToast = (msg) => {
@@ -593,6 +594,7 @@
                 {filteredActiveLogs.map((log) => {
                   const dog = dogs.find((u) => u.id === log.dog_id);
                   const isDogDone = log.status === 'dog_done';
+                  const isBusy = busyLogId === log.id;
                   return (
                     <div
                       key={log.id}
@@ -617,30 +619,74 @@
                           {dog && dog.username} • {log.reason} • {log.date_label}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!sb || typeof runSb !== 'function') return;
-                          const ok = await runSb(
-                            sb
-                              .from('punishment_logs')
-                              .update({ status: 'validated' })
-                              .eq('id', log.id),
-                            'Punition validée et archivée !'
-                          );
-                          if (!ok) return;
-                          safeNotify(
-                            log.dog_id,
-                            `Punition "${log.result}" validée par la Déesse.`,
-                            'punishment',
-                            `pun-val-${log.id}`
-                          );
-                          safeReload();
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold shrink-0"
-                      >
-                        Valider
-                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {/* [ACTION] Refuser et renvoyer en pending */}
+                        {isDogDone && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              if (!sb || typeof runSb !== 'function' || isBusy) return;
+                              setBusyLogId(log.id);
+                              try {
+                                const ok = await runSb(
+                                  sb
+                                    .from('punishment_logs')
+                                    .update({ status: 'pending' })
+                                    .eq('id', log.id),
+                                  'Punition renvoyée en cours.'
+                                );
+                                if (!ok) return;
+                                await safeNotify(
+                                  log.dog_id,
+                                  `Punition "${log.result}" refusée par la Déesse : à refaire.`,
+                                  'punishment',
+                                  `pun-rej-${log.id}`
+                                );
+                                safeReload();
+                              } finally {
+                                setBusyLogId(null);
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 font-bold disabled:opacity-50"
+                          >
+                            Refuser
+                          </button>
+                        )}
+
+                        {/* [ACTION] Valider et archiver dans l'historique */}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            if (!sb || typeof runSb !== 'function' || isBusy) return;
+                            setBusyLogId(log.id);
+                            try {
+                              const ok = await runSb(
+                                sb
+                                  .from('punishment_logs')
+                                  .update({ status: 'validated' })
+                                  .eq('id', log.id),
+                                'Punition validée et archivée !'
+                              );
+                              if (!ok) return;
+                              await safeNotify(
+                                log.dog_id,
+                                `Punition "${log.result}" validée par la Déesse.`,
+                                'punishment',
+                                `pun-val-${log.id}`
+                              );
+                              safeReload();
+                            } finally {
+                              setBusyLogId(null);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold disabled:opacity-50"
+                        >
+                          Valider
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -752,27 +798,33 @@
                 {log.status !== 'validated' && log.status !== 'dog_done' && (
                   <button
                     type="button"
+                    disabled={busyLogId === log.id}
                     onClick={async () => {
-                      if (!sb || typeof runSb !== 'function') return;
-                      const ok = await runSb(
-                        sb
-                          .from('punishment_logs')
-                          .update({ status: 'dog_done' })
-                          .eq('id', log.id),
-                        'Punition déclarée effectuée.'
-                      );
-                      if (!ok) return;
-                      safeNotify(
-                        goddessId,
-                        `${
-                          currentUser && currentUser.username ? currentUser.username : 'Un chien'
-                        } a déclaré avoir effectué la punition "${log.result}".`,
-                        'punishment',
-                        `pun-done-${log.id}`
-                      );
-                      safeReload();
+                      if (!sb || typeof runSb !== 'function' || busyLogId === log.id) return;
+                      setBusyLogId(log.id);
+                      try {
+                        const ok = await runSb(
+                          sb
+                            .from('punishment_logs')
+                            .update({ status: 'dog_done' })
+                            .eq('id', log.id),
+                          'Punition déclarée effectuée.'
+                        );
+                        if (!ok) return;
+                        await safeNotify(
+                          goddessId,
+                          `${
+                            currentUser && currentUser.username ? currentUser.username : 'Un chien'
+                          } a déclaré avoir effectué la punition "${log.result}".`,
+                          'punishment',
+                          `pun-done-${log.id}`
+                        );
+                        safeReload();
+                      } finally {
+                        setBusyLogId(null);
+                      }
                     }}
-                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                   >
                     Marquer comme effectuée
                   </button>
