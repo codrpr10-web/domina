@@ -89,12 +89,50 @@
     const [showDateModal, setShowDateModal] = useState(false);
     const [copiedLinkId, setCopiedLinkId] = useState(null);
     const [dateFilter, setDateFilter] = useState('all'); // all | upcoming | past
+    const [currentUserId, setCurrentUserId] = useState(null);
+    const [memberNamesById, setMemberNamesById] = useState({});
     const copyTimerRef = useRef(null);
 
     const sb = sbProp || window.sb;
     const links = Array.isArray(paymentLinks) ? paymentLinks : [];
     const wishItems = Array.isArray(wishlist) ? wishlist : [];
     const dates = Array.isArray(sortedDates) ? sortedDates : [];
+
+    useEffect(() => {
+      let cancelled = false;
+      if (!sb) return;
+
+      (async () => {
+        try {
+          if (sb.auth?.getUser) {
+            const { data } = await sb.auth.getUser();
+            if (!cancelled && data?.user?.id) {
+              setCurrentUserId(data.user.id);
+            }
+          }
+          const { data: profiles, error } = await sb
+            .from('profiles')
+            .select('*')
+            .limit(100);
+          if (!cancelled && !error && Array.isArray(profiles)) {
+            const map = {};
+            for (const p of profiles) {
+              if (p?.id) {
+                map[p.id] =
+                  p.display_name || p.username || p.pseudo || p.full_name || p.email || null;
+              }
+            }
+            setMemberNamesById(map);
+          }
+        } catch (_) {
+          // Repli silencieux sur l'ID raccourci si la table profiles n'est pas lisible
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+      };
+    }, [sb]);
 
     useEffect(() => {
       const isModalOpen = showLinkModal || showWishModal || showDateModal;
@@ -478,6 +516,8 @@
                 normalizeUrl={normalizeUrl}
                 renderPriorityBadge={renderPriorityBadge}
                 handleUpdateWishlistPriority={handleUpdateWishlistPriority}
+                currentUserId={currentUserId}
+                memberNamesById={memberNamesById}
                 hideInlineForm={true}
                 hideHeader={true}
                 isAddModalOpen={showWishModal}
@@ -897,3 +937,4 @@
 
   window.GoddessSection = GoddessSection;
 })();
+```[cite: 2]
