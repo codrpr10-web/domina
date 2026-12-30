@@ -253,7 +253,7 @@
     const maxDogTotal = Math.max(...byDog.map((d) => Number(d.total) || 0), 1);
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-6">
         {isGoddess && (
           <>
             <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/45 space-y-4">
@@ -450,8 +450,8 @@
             )}
 
             {byMonth.length > 0 && (
-              <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+              <section className="p-4 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[#2c2518]">
                   <h3 className="font-editorial font-bold text-xl">Revenus par mois</h3>
                   <div className="text-[11px] text-[#9e947f] tabular-nums">
                     Moy. <span className="text-[#e7c86b] font-bold">{formatEur(avgMonthSum)}</span>
@@ -517,77 +517,85 @@
               </section>
             )}
 
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
-                  Total par payeur
-                </h3>
+            <section className="p-4 rounded-3xl bg-[#111114]/95 border border-[#3d321c] space-y-3 shadow-lg">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#2c2518]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#e7c86b] truncate">
+                    Total par payeur
+                  </h3>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#2c2518] text-[#9e947f] tabular-nums shrink-0">
+                    {byDog.length}
+                  </span>
+                </div>
                 {csvDogFilter !== 'all' && typeof setCsvDogFilter === 'function' && (
                   <button
                     type="button"
                     onClick={() => setCsvDogFilter('all')}
-                    className="text-[11px] text-[#e7c86b] underline"
+                    className="text-[11px] text-[#e7c86b] underline shrink-0"
                   >
-                    Réinitialiser filtre export
+                    Réinitialiser filtre
                   </button>
                 )}
               </div>
-              {byDog.map((d) => {
-                const dogTotal = Number(d.total) || 0;
-                const sharePct =
-                  totalEncaisse > 0 ? Math.round((dogTotal / totalEncaisse) * 100) : 0;
-                const barPct = Math.round((dogTotal / maxDogTotal) * 100);
-                const isSelected = csvDogFilter === d.id;
 
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => {
-                      if (typeof setCsvDogFilter === 'function') {
-                        setCsvDogFilter(isSelected ? 'all' : d.id);
-                      }
-                    }}
-                    className={`w-full text-left p-3.5 rounded-2xl border transition space-y-2 ${
-                      isSelected
-                        ? 'bg-[#1a160c] border-[#d4af37]'
-                        : 'bg-[#111114] border-[#2c2518] hover:border-[#3d321c]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-sm gap-2">
-                      <span className="font-semibold flex items-center gap-2 min-w-0">
-                        <span className="truncate">{d.username}</span>
-                        {isSelected && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#231b0b] border border-[#d4af37]/50 text-[#e7c86b] font-bold shrink-0">
-                            Filtre actif
-                          </span>
-                        )}
-                        {d.isExternal ? (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#18181d] border border-[#3d321c] text-[#e7c86b] shrink-0">
-                            Externe
-                          </span>
-                        ) : (
-                          <span className="text-xs text-[#9e947f] font-normal tabular-nums shrink-0">
-                            ({d.points || 0} pts)
-                          </span>
-                        )}
-                      </span>
-                      <span className="font-extrabold text-[#e7c86b] tabular-nums shrink-0">
-                        {formatEur(dogTotal)}{' '}
-                        <span className="text-[11px] text-[#9e947f] font-semibold">
-                          ({sharePct}%)
+              <div className="space-y-2">
+                {byDog.map((d) => {
+                  const dogTotal = Number(d.total) || 0;
+                  const sharePct =
+                    totalEncaisse > 0 ? Math.round((dogTotal / totalEncaisse) * 100) : 0;
+                  const barPct = Math.round((dogTotal / maxDogTotal) * 100);
+                  const isSelected = csvDogFilter === d.id;
+
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => {
+                        if (typeof setCsvDogFilter === 'function') {
+                          setCsvDogFilter(isSelected ? 'all' : d.id);
+                        }
+                      }}
+                      className={`w-full text-left p-3.5 rounded-2xl border transition space-y-2 ${
+                        isSelected
+                          ? 'bg-[#231b0b] border-[#d4af37] ring-1 ring-[#d4af37]/35'
+                          : 'bg-[#070708] border-[#262016] hover:border-[#3d321c]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-sm gap-2">
+                        <span className="font-semibold flex items-center gap-2 min-w-0">
+                          <span className="truncate">{d.username}</span>
+                          {isSelected && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#111114] border border-[#d4af37]/60 text-[#e7c86b] font-bold shrink-0">
+                              Filtre actif
+                            </span>
+                          )}
+                          {d.isExternal ? (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#18181d] border border-[#3d321c] text-[#e7c86b] shrink-0">
+                              Externe
+                            </span>
+                          ) : (
+                            <span className="text-xs text-[#9e947f] font-normal tabular-nums shrink-0">
+                              ({d.points || 0} pts)
+                            </span>
+                          )}
                         </span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#1a1814] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#8f6f21] to-[#e7c86b]"
-                        style={{ width: `${barPct}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
+                        <span className="font-extrabold text-[#e7c86b] tabular-nums shrink-0">
+                          {formatEur(dogTotal)}{' '}
+                          <span className="text-[11px] text-[#9e947f] font-semibold">
+                            ({sharePct}%)
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#1a1814] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#8f6f21] to-[#e7c86b]"
+                          style={{ width: `${barPct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           </>
         )}
