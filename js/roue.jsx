@@ -51,7 +51,7 @@
       ? activeWheel.segments
       : [];
 
-    // [STATE-UI] Onglet Déesse actif ('wheel' | 'manage' | 'presets') et filtres d'historique
+    // [STATE-UI] Onglet Déesse actif ('wheel' | 'manage' | 'presets') et filtres
     const [goddessPanel, setGoddessPanel] = useState('wheel');
     const [logDogFilter, setLogDogFilter] = useState('all');
     const [logStatusFilter, setLogStatusFilter] = useState('all');
@@ -129,11 +129,20 @@
 
     // [VUE DÉESSE]
     if (isGoddess) {
-      const pendingLogsCount = logs.filter((l) => l.status !== 'validated').length;
-      const filteredLogs = logs.filter((log) => {
+      // Séparation stricte : non validées -> "Punitions en cours", validées -> "Historique"
+      const activeLogs = logs.filter((l) => l.status !== 'validated');
+      const validatedLogs = logs.filter((l) => l.status === 'validated');
+      const dogDoneCount = activeLogs.filter((l) => l.status === 'dog_done').length;
+
+      const filteredActiveLogs = activeLogs.filter((log) => {
         if (logDogFilter !== 'all' && log.dog_id !== logDogFilter) return false;
-        if (logStatusFilter === 'pending' && log.status === 'validated') return false;
-        if (logStatusFilter === 'validated' && log.status !== 'validated') return false;
+        if (logStatusFilter === 'dog_done' && log.status !== 'dog_done') return false;
+        if (logStatusFilter === 'pending' && log.status === 'dog_done') return false;
+        return true;
+      });
+
+      const filteredHistoryLogs = validatedLogs.filter((log) => {
+        if (logDogFilter !== 'all' && log.dog_id !== logDogFilter) return false;
         return true;
       });
 
@@ -533,18 +542,122 @@
             </section>
           )}
 
-          {/* [HISTORIQUE DÉESSE] Filtres chien/statut + validation punishment_logs */}
+          {/* [PUNITIONS EN COURS] Espace dédié aux punitions non validées (en cours + dog_done) */}
+          <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <h3 className="font-editorial font-bold text-lg text-[#f7f3e8]">
+                  Punitions en cours
+                </h3>
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b] font-bold">
+                  {activeLogs.length}
+                </span>
+                {dogDoneCount > 0 && (
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold">
+                    {dogDoneCount} à valider
+                  </span>
+                )}
+              </div>
+
+              {activeLogs.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={logDogFilter}
+                    onChange={(e) => setLogDogFilter(e.target.value)}
+                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="all">Tous les chiens</option>
+                    {dogs.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.username}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={logStatusFilter}
+                    onChange={(e) => setLogStatusFilter(e.target.value)}
+                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="all">Tous statuts</option>
+                    <option value="dog_done">À valider</option>
+                    <option value="pending">En cours</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {filteredActiveLogs.length === 0 ? (
+              <p className="text-xs text-[#9e947f]">Aucune punition en cours.</p>
+            ) : (
+              <div className="space-y-2">
+                {filteredActiveLogs.map((log) => {
+                  const dog = dogs.find((u) => u.id === log.dog_id);
+                  const isDogDone = log.status === 'dog_done';
+                  return (
+                    <div
+                      key={log.id}
+                      className={`p-3.5 rounded-2xl bg-[#070708] border flex items-center justify-between gap-2 text-xs ${
+                        isDogDone ? 'border-[#d4af37]/50' : 'border-[#2c2518]'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-rose-300 truncate">{log.result}</span>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${
+                              isDogDone
+                                ? 'bg-[#1f190c] text-[#e7c86b]'
+                                : 'bg-rose-950/70 text-rose-200'
+                            }`}
+                          >
+                            {isDogDone ? 'Déclarée faite' : 'En cours'}
+                          </span>
+                        </div>
+                        <div className="text-[#9e947f] truncate">
+                          {dog && dog.username} • {log.reason} • {log.date_label}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!sb || typeof runSb !== 'function') return;
+                          const ok = await runSb(
+                            sb
+                              .from('punishment_logs')
+                              .update({ status: 'validated' })
+                              .eq('id', log.id),
+                            'Punition validée et archivée !'
+                          );
+                          if (!ok) return;
+                          safeNotify(
+                            log.dog_id,
+                            `Punition "${log.result}" validée par la Déesse.`,
+                            'punishment',
+                            `pun-val-${log.id}`
+                          );
+                          safeReload();
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold shrink-0"
+                      >
+                        Valider
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* [HISTORIQUE DÉESSE] Uniquement les punitions validées */}
           {renderHistory(
-            pendingLogsCount > 0
-              ? `Historique des punitions (${pendingLogsCount} à valider)`
-              : 'Historique des punitions',
-            logs.length,
+            'Historique des punitions',
+            validatedLogs.length,
             historyOpen && historyOpen.goddessPunishments,
             () => toggleHistory && toggleHistory('goddessPunishments'),
-            'text-rose-300',
+            'text-emerald-300',
             <div className="space-y-2.5">
-              {logs.length > 0 && (
-                <div className="grid grid-cols-2 gap-2">
+              {validatedLogs.length > 0 && (
+                <div className="flex justify-end">
                   <select
                     value={logDogFilter}
                     onChange={(e) => setLogDogFilter(e.target.value)}
@@ -557,22 +670,13 @@
                       </option>
                     ))}
                   </select>
-                  <select
-                    value={logStatusFilter}
-                    onChange={(e) => setLogStatusFilter(e.target.value)}
-                    className="bg-[#111114] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="all">Tous statuts</option>
-                    <option value="pending">À valider</option>
-                    <option value="validated">Validées</option>
-                  </select>
                 </div>
               )}
 
-              {filteredLogs.length === 0 ? (
-                <p className="text-xs text-[#9e947f]">Aucune punition sur ce filtre.</p>
+              {filteredHistoryLogs.length === 0 ? (
+                <p className="text-xs text-[#9e947f]">Aucune punition validée.</p>
               ) : (
-                filteredLogs.map((log) => {
+                filteredHistoryLogs.map((log) => {
                   const dog = dogs.find((u) => u.id === log.dog_id);
                   return (
                     <div
@@ -585,34 +689,7 @@
                           {dog && dog.username} • {log.reason} • {log.date_label}
                         </div>
                       </div>
-                      {log.status === 'validated' ? (
-                        <span className="text-emerald-400 font-bold shrink-0">Validée</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!sb || typeof runSb !== 'function') return;
-                            const ok = await runSb(
-                              sb
-                                .from('punishment_logs')
-                                .update({ status: 'validated' })
-                                .eq('id', log.id),
-                              'Punition validée !'
-                            );
-                            if (!ok) return;
-                            safeNotify(
-                              log.dog_id,
-                              `Punition "${log.result}" validée par la Déesse.`,
-                              'punishment',
-                              `pun-val-${log.id}`
-                            );
-                            safeReload();
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold shrink-0"
-                        >
-                          Valider
-                        </button>
-                      )}
+                      <span className="text-emerald-400 font-bold shrink-0">Validée</span>
                     </div>
                   );
                 })
