@@ -142,6 +142,23 @@
           return;
         }
 
+        const { data: rpcOk, error: rpcError } = await sbClient.rpc('toggle_wishlist_reserve', {
+          p_item_id: w.id,
+          p_reserved: nextReserved,
+        });
+
+        if (!rpcError) {
+          if (!rpcOk) {
+            notifyToast?.('Aucune ligne mise à jour (article introuvable).');
+            return;
+          }
+          notifyToast?.(nextReserved ? 'Article réservé.' : 'Réservation retirée.');
+          await loadAllData?.(false);
+          return;
+        }
+
+        console.error('Wishlist RPC reserve error:', rpcError);
+
         const { data, error } = await sbClient
           .from('wishlist_items')
           .update({ is_reserved: nextReserved })
@@ -150,7 +167,7 @@
           .maybeSingle();
 
         if (error) {
-          console.error('Wishlist reserve error:', error);
+          console.error('Wishlist reserve update error:', error);
           notifyToast?.('Réservation refusée : ' + error.message);
           return;
         }
