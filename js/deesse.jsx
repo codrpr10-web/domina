@@ -172,9 +172,10 @@
       [enrichedDates]
     );
 
-    const nextUpcomingDate = useMemo(() => {
+    const nextUpcomingDateId = useMemo(() => {
       if (upcomingDates.length === 0) return null;
-      return [...upcomingDates].sort((a, b) => a.info.days - b.info.days)[0];
+      const sorted = [...upcomingDates].sort((a, b) => a.info.days - b.info.days);
+      return sorted[0]?.item?.id ?? null;
     }, [upcomingDates]);
 
     const hasImminentDate = useMemo(
@@ -638,30 +639,6 @@
               )}
             </div>
 
-            {nextUpcomingDate && (
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/45 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#e7c86b] font-bold">
-                    Prochaine échéance
-                  </div>
-                  <div className="font-bold text-sm text-[#f7f3e8] truncate mt-0.5">
-                    {nextUpcomingDate.item.title}
-                  </div>
-                  <div className="text-xs text-[#c7bea9] tabular-nums">
-                    <span title={nextUpcomingDate.info.nextIso}>
-                      {formatShortDate(nextUpcomingDate.info.nextIso)}
-                    </span>
-                    {nextUpcomingDate.item.note ? ` • ${nextUpcomingDate.item.note}` : ''}
-                  </div>
-                </div>
-                <span className="px-3 py-1 rounded-full gold-btn text-xs font-extrabold tabular-nums shrink-0">
-                  {nextUpcomingDate.info.days === 0
-                    ? "Aujourd'hui !"
-                    : `J-${nextUpcomingDate.info.days}`}
-                </span>
-              </div>
-            )}
-
             {dates.length > 0 && pastDates.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
                 {[
@@ -694,6 +671,7 @@
             ) : (
               <div className="space-y-2.5">
                 {visibleDates.map(({ item: d, info }) => {
+                  const isNext = d.id === nextUpcomingDateId;
                   const badgeLabel =
                     info.days === 0
                       ? "Aujourd'hui !"
@@ -702,7 +680,7 @@
                       : `Passée (${Math.abs(info.days)}j)`;
 
                   const badgeClass =
-                    info.days === 0
+                    info.days === 0 || isNext
                       ? 'gold-btn'
                       : info.isPast
                       ? 'bg-[#18181d] text-[#9e947f]'
@@ -716,77 +694,92 @@
                   return (
                     <div
                       key={d.id}
-                      className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                      className={`p-4 rounded-2xl border space-y-3 ${
                         info.isPast
                           ? 'bg-[#0b0b0e] border-[#241f16]'
+                          : isNext
+                          ? 'bg-gradient-to-br from-[#231b0b] to-[#111114] border-[#d4af37]/45'
                           : 'bg-[#111114] border-[#2c2518]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm flex items-center gap-2 flex-wrap">
-                          <span className="truncate">{d.title}</span>
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums shrink-0 ${badgeClass}`}
-                          >
-                            {badgeLabel}
-                          </span>
-                          {d.recurrence && d.recurrence !== 'none' && (
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] shrink-0">
-                              {recurrenceLabel}
-                            </span>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          {isNext && !info.isPast && (
+                            <div className="text-[10px] uppercase tracking-[0.18em] text-[#e7c86b] font-bold">
+                              Prochaine échéance
+                            </div>
                           )}
+                          <div className="font-bold text-sm text-[#f7f3e8] truncate mt-0.5">
+                            {d.title}
+                          </div>
+                          <div className="text-xs text-[#c7bea9] tabular-nums line-clamp-2">
+                            <span title={info.nextIso}>{formatShortDate(info.nextIso)}</span>
+                            {d.recurrence &&
+                            d.recurrence !== 'none' &&
+                            info.nextIso !== d.event_date ? (
+                              <span title={d.event_date}>
+                                {' '}
+                                (init. {formatShortDate(d.event_date)})
+                              </span>
+                            ) : null}
+                            {d.note ? ` • ${d.note}` : ''}
+                          </div>
                         </div>
-                        <div className="text-xs text-[#9e947f] mt-0.5 tabular-nums line-clamp-2">
-                          <span title={info.nextIso}>{formatShortDate(info.nextIso)}</span>
-                          {d.recurrence &&
-                          d.recurrence !== 'none' &&
-                          info.nextIso !== d.event_date ? (
-                            <span title={d.event_date}>
-                              {' '}
-                              (init. {formatShortDate(d.event_date)})
-                            </span>
-                          ) : null}
-                          {d.note ? ` • ${d.note}` : ''}
-                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs font-extrabold tabular-nums shrink-0 ${badgeClass}`}
+                        >
+                          {badgeLabel}
+                        </span>
                       </div>
 
                       {isGoddess && (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <select
-                            value={d.recurrence || 'none'}
-                            onChange={(e) =>
-                              handleUpdateDateRecurrence &&
-                              handleUpdateDateRecurrence(d, e.target.value)
-                            }
-                            aria-label={`Récurrence pour ${d.title}`}
-                            className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b]"
-                            title="Modifier la récurrence"
-                          >
-                            <option value="none">Ponct.</option>
-                            <option value="monthly">Mois</option>
-                            <option value="yearly">An</option>
-                          </select>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (!sb || typeof runSb !== 'function') return;
-                              if (
-                                typeof window !== 'undefined' &&
-                                !window.confirm(`Supprimer la date « ${d.title} » ?`)
-                              ) {
-                                return;
+                        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#3d321c]/60">
+                          <div className="min-w-0">
+                            {d.recurrence && d.recurrence !== 'none' ? (
+                              <span className="text-[10px] px-2.5 py-1 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] inline-block">
+                                {recurrenceLabel}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-[#9e947f]">Ponctuelle</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <select
+                              value={d.recurrence || 'none'}
+                              onChange={(e) =>
+                                handleUpdateDateRecurrence &&
+                                handleUpdateDateRecurrence(d, e.target.value)
                               }
-                              await runSb(
-                                sb.from('important_dates').delete().eq('id', d.id),
-                                'Date supprimée.'
-                              );
-                              safeReload();
-                            }}
-                            aria-label={`Supprimer la date ${d.title}`}
-                            className="p-2 text-[#9e947f] hover:text-rose-400"
-                          >
-                            {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
-                          </button>
+                              aria-label={`Récurrence pour ${d.title}`}
+                              className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b]"
+                              title="Modifier la récurrence"
+                            >
+                              <option value="none">Ponct.</option>
+                              <option value="monthly">Mois</option>
+                              <option value="yearly">An</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!sb || typeof runSb !== 'function') return;
+                                if (
+                                  typeof window !== 'undefined' &&
+                                  !window.confirm(`Supprimer la date « ${d.title} » ?`)
+                                ) {
+                                  return;
+                                }
+                                await runSb(
+                                  sb.from('important_dates').delete().eq('id', d.id),
+                                  'Date supprimée.'
+                                );
+                                safeReload();
+                              }}
+                              aria-label={`Supprimer la date ${d.title}`}
+                              className="p-2 text-[#9e947f] hover:text-rose-400"
+                            >
+                              {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
