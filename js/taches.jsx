@@ -33,6 +33,19 @@
         isPastDay,
         isPendingValidation: false,
         isValidated: true,
+        isRejected: false,
+        isReadOnlyHistory: true,
+      };
+    }
+
+    if (status === 'rejected') {
+      return {
+        statusLabel: 'Refusée',
+        canSubmit: false,
+        isPastDay,
+        isPendingValidation: false,
+        isValidated: false,
+        isRejected: true,
         isReadOnlyHistory: true,
       };
     }
@@ -44,17 +57,19 @@
         isPastDay,
         isPendingValidation: true,
         isValidated: false,
+        isRejected: false,
         isReadOnlyHistory: false,
       };
     }
 
-    if (isPastDay || inst?.is_overdue || status === 'missed' || status === 'rejected') {
+    if (isPastDay || inst?.is_overdue || status === 'missed') {
       return {
         statusLabel: 'En retard',
         canSubmit: false,
         isPastDay: true,
         isPendingValidation: false,
         isValidated: false,
+        isRejected: false,
         isReadOnlyHistory: true,
       };
     }
@@ -65,6 +80,7 @@
       isPastDay: false,
       isPendingValidation: false,
       isValidated: false,
+      isRejected: false,
       isReadOnlyHistory: false,
     };
   }
@@ -142,21 +158,28 @@
 
       for (const inst of activeList) {
         if (!inst) continue;
+        const dateLabel = String(inst?.date_label || '').slice(0, 10);
         const state = getDogTaskState(inst, todayKey);
         const enriched = { ...inst, _dogTaskState: state };
         const key = inst.id ?? `${inst.template_id || ''}-${inst.date_label || ''}`;
 
         if (state.isPastDay) {
-          // Tâches cumulées / passées : lecture seule dans l'historique (jamais refaisables)
           if (!historyMap.has(key)) {
             historyMap.set(key, enriched);
           }
         } else {
-          // Tâches du jour (ou futures) : restent affichées même si réalisées ou en attente
           activeMap.set(key, enriched);
-          if (state.isValidated && !historyMap.has(key)) {
+          if (state.isReadOnlyHistory && !historyMap.has(key)) {
             historyMap.set(key, enriched);
           }
+        }
+      }
+
+      // Conserve aussi les tâches refusées du jour si elles n'étaient que dans historyDogTasks
+      for (const [key, inst] of historyMap.entries()) {
+        const dateLabel = String(inst?.date_label || '').slice(0, 10);
+        if (dateLabel === todayKey && inst?._dogTaskState?.isRejected && !activeMap.has(key)) {
+          activeMap.set(key, inst);
         }
       }
 
@@ -176,6 +199,7 @@
     const TrashIcon = Icons?.Trash;
     const CheckCircleIcon = Icons?.CheckCircle;
     const HelpCircleIcon = Icons?.HelpCircle;
+    const XCircleIcon = Icons?.XCircle;
     const AlertCircleIcon = Icons?.AlertCircle;
 
     const renderSectionHeader = (props) =>
@@ -192,6 +216,8 @@
 
       const StatusIcon = state.isValidated
         ? CheckCircleIcon
+        : state.isRejected
+        ? XCircleIcon
         : state.isPendingValidation
         ? HelpCircleIcon
         : AlertCircleIcon;
@@ -204,10 +230,10 @@
               className={`px-2 py-0.5 rounded-full font-bold border inline-flex items-center gap-1 ${
                 state.isValidated
                   ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                  : state.isRejected || state.isPastDay
+                  ? 'bg-rose-950/70 border-rose-800/50 text-rose-300'
                   : state.isPendingValidation
                   ? 'bg-amber-950/70 border-amber-700/50 text-amber-300'
-                  : state.isPastDay
-                  ? 'bg-rose-950/60 border-rose-800/50 text-rose-300'
                   : 'bg-[#1f190c] border-[#d4af37]/40 text-[#e7c86b]'
               }`}
             >
