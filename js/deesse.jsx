@@ -937,4 +937,3 @@
 
   window.GoddessSection = GoddessSection;
 })();
-```[cite: 2]
