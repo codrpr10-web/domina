@@ -138,10 +138,19 @@
       });
 
       const headSpin = pendingList[0] || null;
+      const headDog =
+        headSpin && headSpin.dog_id
+          ? dogs.find((u) => u.id === headSpin.dog_id)
+          : null;
       const linkedTask =
         headSpin && headSpin.task_instance_id && taskInstancesById
           ? taskInstancesById[headSpin.task_instance_id]
           : null;
+      const headDogName =
+        (headDog && headDog.username) ||
+        (headSpin && headSpin.dog_username) ||
+        (linkedTask && linkedTask.dog_username) ||
+        null;
       const linkedTaskTitle =
         (linkedTask && (linkedTask.title || linkedTask.template_title)) ||
         (headSpin && headSpin.task_title) ||
@@ -199,13 +208,18 @@
             <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
               {renderHeader(DiscIcon, 'text-[#e5c158]', 'Roue des Punitions')}
 
-              {/* [TIRAGES EN ATTENTE] Bandeau + contexte tâche d'origine + actions */}
+              {/* [TIRAGES EN ATTENTE] Bandeau + chien concerné + contexte tâche d'origine + actions */}
               {headSpin && (
                 <div className="p-3.5 rounded-2xl bg-[#1c1509] border border-[#d4af37]/50 text-xs text-[#f3e1a6] flex items-start justify-between gap-2">
                   <div className="min-w-0 space-y-1">
                     <div>
                       <strong>{pendingList.length} tirage(s) en attente.</strong>{' '}
-                      <span>{headSpin.reason}</span>
+                      {headDogName ? (
+                        <span className="text-[#e7c86b] font-semibold">
+                          Chien : {headDogName}
+                        </span>
+                      ) : null}{' '}
+                      <span>{headDogName ? `• ${headSpin.reason}` : headSpin.reason}</span>
                     </div>
                     {(linkedTaskTitle || linkedTaskDate || linkedTaskStatus) && (
                       <div className="text-[11px] text-[#d6be7a] truncate">
