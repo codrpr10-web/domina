@@ -28,7 +28,7 @@
 
     if (status === 'validated') {
       return {
-        statusLabel: 'Validée',
+        statusLabel: 'Réalisée',
         canSubmit: false,
         isPastDay,
         isPendingValidation: false,
@@ -39,7 +39,7 @@
 
     if (status === 'submitted' || status === 'pending_validation') {
       return {
-        statusLabel: 'En attente de validation',
+        statusLabel: 'En attente',
         canSubmit: false,
         isPastDay,
         isPendingValidation: true,
@@ -48,25 +48,14 @@
       };
     }
 
-    if (isPastDay) {
+    if (isPastDay || inst?.is_overdue || status === 'missed' || status === 'rejected') {
       return {
-        statusLabel: status === 'missed' ? 'Hors délai (cumulée)' : 'Expirée',
+        statusLabel: 'En retard',
         canSubmit: false,
         isPastDay: true,
         isPendingValidation: false,
         isValidated: false,
         isReadOnlyHistory: true,
-      };
-    }
-
-    if (inst?.is_overdue || status === 'missed') {
-      return {
-        statusLabel: 'Heure dépassée',
-        canSubmit: false,
-        isPastDay: false,
-        isPendingValidation: false,
-        isValidated: false,
-        isReadOnlyHistory: false,
       };
     }
 
@@ -139,7 +128,7 @@
       const activeList = Array.isArray(activeDogTasks) ? activeDogTasks : [];
       const historyList = Array.isArray(historyDogTasks) ? historyDogTasks : [];
 
-      const active = [];
+      const activeMap = new Map();
       const historyMap = new Map();
 
       for (const inst of historyList) {
@@ -155,17 +144,25 @@
         if (!inst) continue;
         const state = getDogTaskState(inst, todayKey);
         const enriched = { ...inst, _dogTaskState: state };
+        const key = inst.id ?? `${inst.template_id || ''}-${inst.date_label || ''}`;
 
-        if (state.isReadOnlyHistory) {
-          const key = inst.id ?? `${inst.template_id || ''}-${inst.date_label || ''}`;
+        if (state.isPastDay) {
+          // Tâches cumulées / passées : lecture seule dans l'historique (jamais refaisables)
           if (!historyMap.has(key)) {
             historyMap.set(key, enriched);
           }
         } else {
-          active.push(enriched);
+          // Tâches du jour (ou futures) : restent affichées même si réalisées ou en attente
+          activeMap.set(key, enriched);
+          if (state.isValidated && !historyMap.has(key)) {
+            historyMap.set(key, enriched);
+          }
         }
       }
 
+      const active = Array.from(activeMap.values()).sort((a, b) =>
+        String(b.date_label || '').localeCompare(String(a.date_label || ''))
+      );
       const history = Array.from(historyMap.values()).sort((a, b) =>
         String(b.date_label || '').localeCompare(String(a.date_label || ''))
       );
@@ -177,6 +174,9 @@
     const ZapIcon = Icons?.Zap;
     const ClockIcon = Icons?.Clock;
     const TrashIcon = Icons?.Trash;
+    const CheckCircleIcon = Icons?.CheckCircle;
+    const HelpCircleIcon = Icons?.HelpCircle;
+    const AlertCircleIcon = Icons?.AlertCircle;
 
     const renderSectionHeader = (props) =>
       typeof SectionHeader === 'function' ? <SectionHeader {...props} /> : null;
@@ -190,27 +190,34 @@
 
       if (!card) return null;
 
+      const StatusIcon = state.isValidated
+        ? CheckCircleIcon
+        : state.isPendingValidation
+        ? HelpCircleIcon
+        : AlertCircleIcon;
+
       return (
         <div key={inst.id ?? `${inst.template_id}-${inst.date_label}`} className="space-y-1.5">
           <div className="flex items-center justify-between px-1 text-[11px]">
             <span className="text-[#9e947f] tabular-nums">{inst.date_label || ''}</span>
             <span
-              className={`px-2 py-0.5 rounded-full font-bold border ${
+              className={`px-2 py-0.5 rounded-full font-bold border inline-flex items-center gap-1 ${
                 state.isValidated
                   ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
                   : state.isPendingValidation
                   ? 'bg-amber-950/70 border-amber-700/50 text-amber-300'
                   : state.isPastDay
-                  ? 'bg-[#18181d] border-[#2c2518] text-[#9e947f]'
+                  ? 'bg-rose-950/60 border-rose-800/50 text-rose-300'
                   : 'bg-[#1f190c] border-[#d4af37]/40 text-[#e7c86b]'
               }`}
             >
-              {state.statusLabel}
+              {StatusIcon && <StatusIcon className="w-3 h-3 shrink-0" />}
+              <span>{state.statusLabel}</span>
             </span>
           </div>
           <div
             className={
-              !isHistory && !state.canSubmit ? 'pointer-events-none opacity-85' : undefined
+              !isHistory && !state.canSubmit ? 'pointer-events-none opacity-90' : undefined
             }
           >
             {card}
