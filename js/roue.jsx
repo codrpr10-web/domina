@@ -1,11 +1,9 @@
 (function () {
-  // =========================================================
-  // COMPOSANT PRINCIPAL : Section Roue & Punitions
-  // =========================================================
+  // [COMPOSANT] Section Roue & Punitions (Déesse + Chien)
   function WheelSection(props) {
     const { useState } = window.React || React;
 
-    // Récupération des données et fonctions envoyées depuis index.html
+    // [PROPS] Entrées fournies par index.html
     const {
       isGoddess,
       goddessId,
@@ -17,6 +15,8 @@
       effectiveWheelDogId,
       setWheelTargetDogId,
       pendingSpins = [],
+      taskInstancesById = {},
+      onOpenTaskInstance,
       PunishmentWheelSpinner,
       handleGoddessWheelResult,
       newWheelName = '',
@@ -40,7 +40,7 @@
       loadAllData,
     } = props || {};
 
-    // Sécurisation des tableaux et du client Supabase
+    // [DATA] Sécurisation des tableaux et accès Supabase
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
     const wheelList = Array.isArray(wheels) ? wheels : [];
@@ -51,14 +51,12 @@
       ? activeWheel.segments
       : [];
 
-    // États d'UI locaux (purement visuels, sans impact sur les données)
-    const [goddessPanel, setGoddessPanel] = useState('wheel'); // 'wheel' | 'manage' | 'presets'
+    // [STATE-UI] Onglet Déesse actif ('wheel' | 'manage' | 'presets') et filtres d'historique
+    const [goddessPanel, setGoddessPanel] = useState('wheel');
     const [logDogFilter, setLogDogFilter] = useState('all');
     const [logStatusFilter, setLogStatusFilter] = useState('all');
 
-    // ---------------------------------------------------------
-    // Petites fonctions d'aide (toasts, notifications, reload)
-    // ---------------------------------------------------------
+    // [HELPERS] Wrappers sûrs pour toast, notification et rechargement
     const safeToast = (msg) => {
       if (typeof showToast === 'function') showToast(msg);
     };
@@ -81,9 +79,7 @@
       }
     };
 
-    // ---------------------------------------------------------
-    // Helpers d'affichage (titres de section et historique)
-    // ---------------------------------------------------------
+    // [UI-HELPERS] En-tête et historique repliable (avec fallback)
     const renderHeader = (icon, iconClass, title, count) => {
       if (SectionHeader) {
         return (
@@ -127,14 +123,11 @@
       );
     };
 
-    // Raccourcis vers les icônes
     const DiscIcon = Icons && Icons.Disc ? Icons.Disc : null;
     const ShieldIcon = Icons && Icons.Shield ? Icons.Shield : null;
     const TrashIcon = Icons && Icons.Trash ? Icons.Trash : null;
 
-    // =========================================================
-    // VUE DÉESSE
-    // =========================================================
+    // [VUE DÉESSE]
     if (isGoddess) {
       const pendingLogsCount = logs.filter((l) => l.status !== 'validated').length;
       const filteredLogs = logs.filter((log) => {
@@ -144,9 +137,27 @@
         return true;
       });
 
+      const headSpin = pendingList[0] || null;
+      const linkedTask =
+        headSpin && headSpin.task_instance_id && taskInstancesById
+          ? taskInstancesById[headSpin.task_instance_id]
+          : null;
+      const linkedTaskTitle =
+        (linkedTask && (linkedTask.title || linkedTask.template_title)) ||
+        (headSpin && headSpin.task_title) ||
+        null;
+      const linkedTaskDate =
+        (linkedTask && linkedTask.date_label) ||
+        (headSpin && headSpin.task_date_label) ||
+        null;
+      const linkedTaskStatus =
+        (linkedTask && linkedTask.status) ||
+        (headSpin && headSpin.task_status) ||
+        null;
+
       return (
         <div className="space-y-5">
-          {/* --- Barre de navigation interne compacte --- */}
+          {/* [NAV] Onglets Déesse : Roues / Modifications / Punitions */}
           <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#0d0d10] border border-[#2c2518] text-xs font-bold">
             <button
               type="button"
@@ -183,31 +194,53 @@
             </button>
           </div>
 
-          {/* --- 1. PANNEAU TIRAGE : Lancer la roue des punitions --- */}
+          {/* [ONGLET: Roues] Sélection roue/chien + tirage */}
           {goddessPanel === 'wheel' && (
             <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
               {renderHeader(DiscIcon, 'text-[#e5c158]', 'Roue des Punitions')}
 
-              {/* Alerte si des tirages sont en attente */}
-              {pendingList.length > 0 && (
-                <div className="p-3.5 rounded-2xl bg-[#1c1509] border border-[#d4af37]/50 text-xs text-[#f3e1a6] flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <strong>{pendingList.length} tirage(s) en attente.</strong>{' '}
-                    <span className="truncate">{pendingList[0].reason}</span>
+              {/* [TIRAGES EN ATTENTE] Bandeau + contexte tâche d'origine + actions */}
+              {headSpin && (
+                <div className="p-3.5 rounded-2xl bg-[#1c1509] border border-[#d4af37]/50 text-xs text-[#f3e1a6] flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div>
+                      <strong>{pendingList.length} tirage(s) en attente.</strong>{' '}
+                      <span>{headSpin.reason}</span>
+                    </div>
+                    {(linkedTaskTitle || linkedTaskDate || linkedTaskStatus) && (
+                      <div className="text-[11px] text-[#d6be7a] truncate">
+                        Tâche : {linkedTaskTitle || 'Tâche liée'}
+                        {linkedTaskDate ? ` • ${linkedTaskDate}` : ''}
+                        {linkedTaskStatus
+                          ? ` • ${linkedTaskStatus === 'rejected' ? 'Refusée' : 'Hors délai'}`
+                          : ''}
+                      </div>
+                    )}
                   </div>
-                  {pendingList[0].dog_id && pendingList[0].dog_id !== effectiveWheelDogId && (
-                    <button
-                      type="button"
-                      onClick={() => setWheelTargetDogId && setWheelTargetDogId(pendingList[0].dog_id)}
-                      className="px-2.5 py-1 rounded-lg bg-[#2a1f0b] border border-[#d4af37]/50 text-[#e7c86b] font-bold shrink-0"
-                    >
-                      Cibler
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {headSpin.task_instance_id && typeof onOpenTaskInstance === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTaskInstance(headSpin.task_instance_id)}
+                        className="px-2.5 py-1 rounded-lg bg-[#111114] border border-[#d4af37]/40 text-[#f3e1a6] font-bold"
+                      >
+                        Voir tâche
+                      </button>
+                    )}
+                    {headSpin.dog_id && headSpin.dog_id !== effectiveWheelDogId && (
+                      <button
+                        type="button"
+                        onClick={() => setWheelTargetDogId && setWheelTargetDogId(headSpin.dog_id)}
+                        className="px-2.5 py-1 rounded-lg bg-[#2a1f0b] border border-[#d4af37]/50 text-[#e7c86b] font-bold"
+                      >
+                        Cibler
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
-              {/* Choix de la roue et du chien ciblé */}
+              {/* [SÉLECTEURS] Roue active et chien cible */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={(activeWheel && activeWheel.id) || ''}
@@ -235,7 +268,7 @@
                 </select>
               </div>
 
-              {/* Composant visuel qui fait tourner la roue */}
+              {/* [SPINNER] Composant de lancement */}
               {activeWheel && PunishmentWheelSpinner && (
                 <PunishmentWheelSpinner
                   wheel={activeWheel}
@@ -247,7 +280,7 @@
             </section>
           )}
 
-          {/* --- 2. PANNEAU ROUES : Gérer les roues et leurs segments --- */}
+          {/* [ONGLET: Modifications] Défaut, suppression, création de roue + segments */}
           {goddessPanel === 'manage' && (
             <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -261,6 +294,7 @@
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {/* [ACTION ROUE] Définir par défaut (masqué si déjà défaut) */}
                   {activeWheel && !activeWheel.is_default && (
                     <button
                       type="button"
@@ -283,6 +317,7 @@
                     </button>
                   )}
 
+                  {/* [ACTION ROUE] Supprimer la roue active (interdit si défaut ou dernière roue) */}
                   {activeWheel && !activeWheel.is_default && wheelList.length > 1 && (
                     <button
                       type="button"
@@ -312,7 +347,7 @@
                 </div>
               </div>
 
-              {/* Formulaire : créer une nouvelle roue */}
+              {/* [FORM ROUE] Création dans punishment_wheels */}
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -352,7 +387,7 @@
                 </button>
               </form>
 
-              {/* Gestion des segments de la roue sélectionnée */}
+              {/* [SEGMENTS] Ajout et suppression (min 2 segments) */}
               {activeWheel && (
                 <div className="space-y-3 pt-3 border-t border-[#2c2518]">
                   <form
@@ -436,7 +471,7 @@
             </section>
           )}
 
-          {/* --- 3. PANNEAU MODÈLES : Punitions prédéfinies --- */}
+          {/* [ONGLET: Punitions] Modèles prédéfinis (punishment_presets) */}
           {goddessPanel === 'presets' && (
             <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
               <h3 className="font-editorial font-bold text-xl">Modèles de punitions</h3>
@@ -484,7 +519,7 @@
             </section>
           )}
 
-          {/* --- 4. HISTORIQUE DES PUNITIONS (Déesse, toujours accessible) --- */}
+          {/* [HISTORIQUE DÉESSE] Filtres chien/statut + validation punishment_logs */}
           {renderHistory(
             pendingLogsCount > 0
               ? `Historique des punitions (${pendingLogsCount} à valider)`
@@ -574,9 +609,7 @@
       );
     }
 
-    // =========================================================
-    // VUE CHIEN
-    // =========================================================
+    // [VUE CHIEN] Liste des punitions + déclaration effectuée (dog_done)
     return (
       <div className="space-y-6">
         <section className="space-y-3">
@@ -661,6 +694,5 @@
     );
   }
 
-  // Exposition globale pour index.html
   window.WheelSection = WheelSection;
 })();
