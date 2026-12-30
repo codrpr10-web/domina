@@ -146,6 +146,10 @@
       }
       return false;
     };
+    const isTaskPastDay = (inst) =>
+  Boolean(inst && inst.date_label && String(inst.date_label).slice(0, 10) < todayIso());
+    const canDogSubmitTask = (inst) =>
+  Boolean(inst && inst.status === 'pending' && !isTaskPastDay(inst) && !isTaskPastDeadline(inst));
     const isTaskOverdueInvalid = (inst) => Boolean(
       inst && (
         inst.status === 'rejected' ||
@@ -153,6 +157,7 @@
         (inst.status === 'pending' && (isTaskExpiredNextDay(inst) || isTaskPastDeadline(inst)))
       )
     );
+    
     const TASK_STATUS_ORDER = { pending: 0, rejected: 1, submitted: 2, missed: 3, validated: 4 };
     const sortTasksTodoFirst = (tasks) => [...(tasks || [])].sort((a, b) => {
       const rankA = TASK_STATUS_ORDER[a.status] ?? 1;
@@ -925,9 +930,15 @@
 
       const prepareProofDraft = async (inst, file, inputEl) => {
         if (!file) return;
-        if (isTaskExpiredNextDay(inst) || isTaskPastDeadline(inst)) {
+        if (!canDogSubmitTask(inst)) {
           if (inputEl) inputEl.value = '';
-          return setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Heure limite dépassée : remplissage impossible.' }));
+          return setTaskErrorMap((p) => ({
+            ...p,
+            [inst.id]:
+              inst?.status === 'submitted'
+                ? 'En attente de validation.'
+                : 'Tâche expirée ou hors délai : remplissage impossible.',
+          }));
         }
         setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
         const blob = await compressImageToBlob(file, 800);
@@ -2426,9 +2437,15 @@
       const handleSendDraftProof = async (inst) => {
         const draft = draftProofs[inst.id];
         if (!draft?.blob) return;
-        if (isTaskExpiredNextDay(inst) || isTaskPastDeadline(inst)) {
+       if (!canDogSubmitTask(inst)) {
           clearProofDraft(inst.id);
-          return setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Heure limite dépassée : remplissage impossible.' }));
+          return setTaskErrorMap((p) => ({
+            ...p,
+            [inst.id]:
+              inst?.status === 'submitted'
+                ? 'En attente de validation.'
+                : 'Tâche expirée ou hors délai : remplissage impossible.',
+          }));
         }
         setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
         setTaskBusyMap((p) => ({ ...p, [inst.id]: 'uploading' }));
