@@ -32,7 +32,17 @@
     const day = Number(match[3]);
     const monthIdx = Number(match[2]) - 1;
     const monthLabel = MONTHS_FR[monthIdx] || match[2];
-    return `${day} ${monthLabel}`;
+    const dayLabel = day === 1 ? '1er' : String(day);
+    return `${dayLabel} ${monthLabel}`;
+  }
+
+  function formatDateRangeLabel(fromDate, toDate) {
+    const fromLabel = formatShortDate(fromDate);
+    const toLabel = formatShortDate(toDate);
+    if (fromLabel && toLabel) return `du ${fromLabel} au ${toLabel}`;
+    if (fromLabel) return `à partir du ${fromLabel}`;
+    if (toLabel) return `jusqu'au ${toLabel}`;
+    return null;
   }
 
   function toLocalIsoDate(date) {
@@ -184,6 +194,13 @@
       return 'Filtre actif';
     }, [csvDogFilter, dogs, externals]);
 
+    const exportDateRangeLabel = useMemo(
+      () => formatDateRangeLabel(csvFromDate, csvToDate),
+      [csvFromDate, csvToDate]
+    );
+
+    const hasAnyExportFilter = Boolean(exportFilterLabel || exportDateRangeLabel);
+
     const methodBreakdown = useMemo(() => {
       const source =
         csvRows.length > 0
@@ -304,11 +321,14 @@
                 </button>
               </div>
 
-              {exportFilterLabel && (
+              {hasAnyExportFilter && (
                 <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0b0b0e] border border-[#3d321c] text-xs">
                   <span className="text-[#c7bea9] truncate">
                     Filtre export actif :{' '}
-                    <strong className="text-[#e7c86b]">{exportFilterLabel}</strong> ({csvRows.length})
+                    <strong className="text-[#e7c86b]">
+                      {[exportFilterLabel, exportDateRangeLabel].filter(Boolean).join(' • ')}
+                    </strong>{' '}
+                    ({csvRows.length})
                   </span>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
@@ -318,16 +338,21 @@
                     >
                       Exporter
                     </button>
-                    {typeof setCsvDogFilter === 'function' && (
-                      <button
-                        type="button"
-                        onClick={() => setCsvDogFilter('all')}
-                        className="text-[#9e947f] hover:text-[#f7f3e8]"
-                        aria-label="Réinitialiser le filtre export"
-                      >
-                        ✕
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (typeof setCsvDogFilter === 'function') setCsvDogFilter('all');
+                        applyExportDatePreset('clear', {
+                          todayIso,
+                          setCsvFromDate,
+                          setCsvToDate,
+                        });
+                      }}
+                      className="text-[#9e947f] hover:text-[#f7f3e8]"
+                      aria-label="Réinitialiser les filtres export"
+                    >
+                      ✕
+                    </button>
                   </div>
                 </div>
               )}
@@ -339,6 +364,8 @@
                 onClick={() => setShowExportModal(false)}
               >
                 <div
+                  role="dialog"
+                  aria-modal="true"
                   className="w-full max-w-md p-5 rounded-2xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -367,6 +394,23 @@
                       </span>
                     )}
                   </div>
+
+                  {exportDateRangeLabel && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#231b0b]/80 border border-[#d4af37]/40 text-[11px] text-[#e7c86b]">
+                      <span className="truncate">
+                        Période active : <strong>{exportDateRangeLabel}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyExportDatePreset('clear', { todayIso, setCsvFromDate, setCsvToDate })
+                        }
+                        className="underline font-semibold shrink-0"
+                      >
+                        Réinitialiser
+                      </button>
+                    </div>
+                  )}
 
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button
@@ -623,6 +667,8 @@
             onClick={() => setShowPaymentModal(false)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
               className="w-full max-w-md p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
