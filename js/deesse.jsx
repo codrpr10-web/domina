@@ -478,6 +478,7 @@
                 renderPriorityBadge={renderPriorityBadge}
                 handleUpdateWishlistPriority={handleUpdateWishlistPriority}
                 hideInlineForm={true}
+                hideHeader={true}
                 isAddModalOpen={showWishModal}
                 onCloseAddModal={() => setShowWishModal(false)}
               />
@@ -590,8 +591,9 @@
                       }
                       className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-sm text-[#e7c86b]"
                     >
+                      <option value="urgent">Prioritaire</option>
                       <option value="normal">Normal</option>
-                      <option value="high">Prioritaire</option>
+                      <option value="high">Peu important</option>
                     </select>
                   </div>
                   <div className="flex items-center gap-2 pt-1">
