@@ -43,6 +43,7 @@
   }) => {
     const [statusFilter, setStatusFilter] = useState('all'); // all | active | urgent | fulfilled
     const [reservedIds, setReservedIds] = useState([]);
+    const [reservingId, setReservingId] = useState(null);
 
     const sbClient = sbProp || window.sb;
     const notifyToast = showToastProp || window.showToast;
@@ -126,15 +127,41 @@
     };
 
     const handleToggleReserve = async (w) => {
-      if (typeof reserveHandler === 'function') {
-        await reserveHandler(w);
-        return;
-      }
+      if (reservingId === w.id) return;
       const alreadyReserved = Boolean(w.is_reserved || reservedIds.includes(w.id));
-      setReservedIds((prev) =>
-        prev.includes(w.id) ? prev.filter((id) => id !== w.id) : [...prev, w.id]
-      );
-      notifyToast?.(alreadyReserved ? 'Réservation retirée.' : 'Article marqué comme réservé.');
+      const nextReserved = !alreadyReserved;
+
+      setReservingId(w.id);
+      try {
+        if (typeof reserveHandler === 'function') {
+          await reserveHandler(w, nextReserved);
+          loadAllData?.(false);
+          return;
+        }
+
+        if (sbClient && typeof runSb === 'function') {
+          const ok = await runSb(
+            sbClient
+              .from('wishlist_items')
+              .update({ is_reserved: nextReserved })
+              .eq('id', w.id),
+            nextReserved ? 'Article réservé.' : 'Réservation retirée.'
+          );
+          if (ok) {
+            loadAllData?.(false);
+            return;
+          }
+        }
+
+        setReservedIds((prev) =>
+          nextReserved ? [...prev, w.id] : prev.filter((id) => id !== w.id)
+        );
+        notifyToast?.(
+          nextReserved ? 'Article marqué comme réservé (local).' : 'Réservation retirée.'
+        );
+      } finally {
+        setReservingId(null);
+      }
     };
 
     const GiftIcon = Icons?.Gift;
@@ -232,7 +259,11 @@
                 <div
                   key={w.id}
                   className={`p-4 rounded-2xl bg-[#111114] border ${
-                    w.is_fulfilled ? 'border-emerald-800/40 opacity-60' : 'border-[#2c2518]'
+                    w.is_fulfilled
+                      ? 'border-emerald-800/40 opacity-60'
+                      : isReserved
+                      ? 'border-emerald-700/40'
+                      : 'border-[#2c2518]'
                   } space-y-3`}
                 >
                   <div className="flex items-start justify-between gap-2.5">
@@ -244,11 +275,18 @@
                       >
                         {w.title}
                       </div>
-                      {w.price !== null && w.price !== undefined && w.price !== '' && (
-                        <div className="text-xs text-[#e7c86b] font-semibold mt-0.5 tabular-nums">
-                          {w.price} €
-                        </div>
-                      )}
+                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        {w.price !== null && w.price !== undefined && w.price !== '' && (
+                          <span className="text-xs text-[#e7c86b] font-semibold tabular-nums">
+                            {w.price} €
+                          </span>
+                        )}
+                        {isReserved && !w.is_fulfilled && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-700/50 text-emerald-300 font-bold">
+                            Réservé
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {typeof renderPriorityBadge === 'function' && (
                       <div className="shrink-0 whitespace-nowrap">
@@ -276,6 +314,7 @@
                     {!isGoddess && !w.is_fulfilled && (
                       <button
                         type="button"
+                        disabled={reservingId === w.id}
                         onClick={() => handleToggleReserve(w)}
                         className={`px-3 py-2 rounded-xl text-xs font-bold border transition shrink-0 whitespace-nowrap ${
                           isReserved
