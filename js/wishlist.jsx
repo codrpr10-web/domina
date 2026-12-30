@@ -28,7 +28,6 @@
     hideHeader = false,
   }) => {
     const [statusFilter, setStatusFilter] = useState('all'); // all | active | urgent | fulfilled
-    const [sortBy, setSortBy] = useState('priority'); // priority | price_asc | price_desc | recent
 
     const sbClient = sbProp || window.sb;
     const notifyToast = showToastProp || window.showToast;
@@ -53,36 +52,16 @@
         return true;
       });
 
-      const parsePrice = (val) => {
-        if (val === null || val === undefined || val === '') return Number.POSITIVE_INFINITY;
-        const num = parseFloat(String(val).replace(',', '.').replace(/[^\d.-]/g, ''));
-        return Number.isFinite(num) ? num : Number.POSITIVE_INFINITY;
-      };
-
       return [...filtered].sort((a, b) => {
         if (a.is_fulfilled !== b.is_fulfilled) {
           return a.is_fulfilled ? 1 : -1;
-        }
-        if (sortBy === 'price_asc') {
-          return parsePrice(a.price) - parsePrice(b.price);
-        }
-        if (sortBy === 'price_desc') {
-          const pa = parsePrice(a.price);
-          const pb = parsePrice(b.price);
-          if (!Number.isFinite(pa) && !Number.isFinite(pb)) return 0;
-          if (!Number.isFinite(pa)) return 1;
-          if (!Number.isFinite(pb)) return -1;
-          return pb - pa;
-        }
-        if (sortBy === 'recent') {
-          return new Date(b.created_at || 0) - new Date(a.created_at || 0);
         }
         const ra = PRIO_RANK[a.priority] ?? 99;
         const rb = PRIO_RANK[b.priority] ?? 99;
         if (ra !== rb) return ra - rb;
         return new Date(b.created_at || 0) - new Date(a.created_at || 0);
       });
-    }, [wishlist, statusFilter, sortBy]);
+    }, [wishlist, statusFilter]);
 
     const handleAddWish = async (e) => {
       e.preventDefault();
@@ -188,40 +167,26 @@
           </form>
         )}
 
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {[
-              { id: 'all', label: 'Toutes' },
-              { id: 'active', label: 'En cours' },
-              { id: 'urgent', label: 'Prioritaires' },
-              { id: 'fulfilled', label: 'Acquises' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition whitespace-nowrap ${
-                  statusFilter === tab.id
-                    ? 'gold-btn border-transparent'
-                    : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:border-[#d4af37]/50'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <select
-            aria-label="Trier la wishlist"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            className="bg-[#070708] border border-[#2c2518] rounded-xl px-2.5 py-1.5 text-xs text-[#e7c86b] font-semibold"
-          >
-            <option value="priority">Tri : Priorité</option>
-            <option value="price_asc">Tri : Prix croissant</option>
-            <option value="price_desc">Tri : Prix décroissant</option>
-            <option value="recent">Tri : Plus récent</option>
-          </select>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {[
+            { id: 'all', label: 'Toutes' },
+            { id: 'active', label: 'En cours' },
+            { id: 'urgent', label: 'Prioritaires' },
+            { id: 'fulfilled', label: 'Acquises' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition whitespace-nowrap ${
+                statusFilter === tab.id
+                  ? 'gold-btn border-transparent'
+                  : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:border-[#d4af37]/50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {visibleWishlist.length === 0 ? (
