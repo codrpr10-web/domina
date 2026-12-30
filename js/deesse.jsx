@@ -64,7 +64,7 @@
       newLink = { platform: '', url: '' },
       setNewLink,
       wishlist = [],
-      newWish,
+      newWish = { title: '', price: '', url: '', priority: 'normal' },
       setNewWish,
       renderPriorityBadge,
       handleUpdateWishlistPriority,
@@ -520,13 +520,16 @@
                     if (!sb) return;
                     const title = String((newWish && newWish.title) || '').trim();
                     if (!title) return;
+                    const price = Number((newWish && newWish.price) || 0) || 0;
                     const rawUrl = String((newWish && newWish.url) || '').trim();
                     const safeUrl = rawUrl ? getSafeHref(rawUrl, normalizeUrl) : null;
+                    const priority = (newWish && newWish.priority) || 'normal';
                     const payload = {
                       goddess_id: goddessId,
                       title,
+                      price,
                       url: safeUrl || rawUrl || null,
-                      priority: (newWish && newWish.priority) || 'medium',
+                      priority,
                     };
                     const { error } = await sb.from('wishlist_items').insert(payload);
                     if (error) {
@@ -535,34 +538,62 @@
                     }
                     safeToast('Souhait ajouté !');
                     if (typeof setNewWish === 'function') {
-                      setNewWish({ title: '', url: '', priority: 'medium' });
+                      setNewWish({ title: '', price: '', url: '', priority: 'normal' });
                     }
                     setShowWishModal(false);
                     safeReload();
                   }}
                   className="space-y-2.5"
                 >
-                  <input
-                    type="text"
-                    required
-                    placeholder="Titre du souhait"
-                    value={(newWish && newWish.title) || ''}
-                    onChange={(e) =>
-                      setNewWish &&
-                      setNewWish((prev) => ({ ...(prev || {}), title: e.target.value }))
-                    }
-                    className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Lien (optionnel, https://...)"
-                    value={(newWish && newWish.url) || ''}
-                    onChange={(e) =>
-                      setNewWish &&
-                      setNewWish((prev) => ({ ...(prev || {}), url: e.target.value }))
-                    }
-                    className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Article souhaité"
+                      value={(newWish && newWish.title) || ''}
+                      onChange={(e) =>
+                        setNewWish &&
+                        setNewWish((prev) => ({ ...(prev || {}), title: e.target.value }))
+                      }
+                      className="sm:col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                    />
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      placeholder="Prix €"
+                      value={(newWish && newWish.price) || ''}
+                      onChange={(e) =>
+                        setNewWish &&
+                        setNewWish((prev) => ({ ...(prev || {}), price: e.target.value }))
+                      }
+                      className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Lien boutique (optionnel)"
+                      value={(newWish && newWish.url) || ''}
+                      onChange={(e) =>
+                        setNewWish &&
+                        setNewWish((prev) => ({ ...(prev || {}), url: e.target.value }))
+                      }
+                      className="sm:col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                    />
+                    <select
+                      value={(newWish && newWish.priority) || 'normal'}
+                      onChange={(e) =>
+                        setNewWish &&
+                        setNewWish((prev) => ({ ...(prev || {}), priority: e.target.value }))
+                      }
+                      className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-sm text-[#e7c86b]"
+                    >
+                      <option value="normal">Normal</option>
+                      <option value="high">Prioritaire</option>
+                    </select>
+                  </div>
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
@@ -575,7 +606,7 @@
                       type="submit"
                       className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold"
                     >
-                      Ajouter ce souhait
+                      Ajouter à la wishlist
                     </button>
                   </div>
                 </form>
