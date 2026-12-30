@@ -1,4 +1,59 @@
 (function () {
+  const { useState, useEffect, useMemo, useRef } = window.React || React;
+
+  const MONTHS_FR = [
+    'janv.',
+    'févr.',
+    'mars',
+    'avr.',
+    'mai',
+    'juin',
+    'juil.',
+    'août',
+    'sept.',
+    'oct.',
+    'nov.',
+    'déc.',
+  ];
+
+  function formatShortDate(iso) {
+    if (!iso || typeof iso !== 'string') return '';
+    const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return iso;
+    const day = Number(match[3]);
+    const monthIdx = Number(match[2]) - 1;
+    const monthLabel = MONTHS_FR[monthIdx] || match[2];
+    const dayLabel = day === 1 ? '1er' : String(day);
+    return `${dayLabel} ${monthLabel}`;
+  }
+
+  function getSafeHref(rawUrl, normalizeUrl) {
+    const raw = String(rawUrl || '').trim();
+    if (!raw) return null;
+    const normalized =
+      typeof normalizeUrl === 'function' ? String(normalizeUrl(raw) || '').trim() : raw;
+    if (/^https?:\/\//i.test(normalized)) return normalized;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(normalized)) {
+      return `https://${normalized}`;
+    }
+    return null;
+  }
+
+  function formatDisplayUrl(rawUrl) {
+    const str = String(rawUrl || '').trim();
+    if (!str) return '';
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(str) ? str : `https://${str}`);
+      const host = parsed.hostname.replace(/^www\./i, '');
+      const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : '';
+      const clean = `${host}${path}`;
+      return clean.length > 42 ? `${clean.slice(0, 41)}…` : clean;
+    } catch (e) {
+      const stripped = str.replace(/^https?:\/\/(www\.)?/i, '').split('?')[0];
+      return stripped.length > 42 ? `${stripped.slice(0, 41)}…` : stripped;
+    }
+  }
+
   function GoddessSection(props) {
     const {
       isGoddess,
@@ -28,9 +83,42 @@
       loadAllData,
     } = props || {};
 
+    const [showLinkModal, setShowLinkModal] = useState(false);
+    const [showDateModal, setShowDateModal] = useState(false);
+    const [copiedLinkId, setCopiedLinkId] = useState(null);
+    const [dateFilter, setDateFilter] = useState('all'); // all | upcoming | past
+    const copyTimerRef = useRef(null);
+
     const sb = sbProp || window.sb;
     const links = Array.isArray(paymentLinks) ? paymentLinks : [];
+    const wishItems = Array.isArray(wishlist) ? wishlist : [];
     const dates = Array.isArray(sortedDates) ? sortedDates : [];
+
+    useEffect(() => {
+      const isModalOpen = showLinkModal || showDateModal;
+      if (!isModalOpen) return;
+
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          setShowLinkModal(false);
+          setShowDateModal(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }, [showLinkModal, showDateModal]);
+
+    useEffect(() => {
+      return () => {
+        if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      };
+    }, []);
 
     const safeToast = (msg) => {
       if (typeof showToast === 'function') showToast(msg);
@@ -40,63 +128,261 @@
       if (typeof loadAllData === 'function') loadAllData(false);
     };
 
-    const safeNormalizeUrl = (url) => {
-      if (typeof normalizeUrl === 'function') return normalizeUrl(url);
-      return url;
+    const handleCopyLink = async (link) => {
+      const textToCopy = getSafeHref(link.url, normalizeUrl) || String(link.url || '');
+      try {
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.clipboard &&
+          typeof navigator.clipboard.writeText === 'function'
+        ) {
+          await navigator.clipboard.writeText(textToCopy);
+        }
+        setCopiedLinkId(link.id);
+        safeToast('Lien copié !');
+        if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopiedLinkId((prev) => (prev === link.id ? null : prev));
+        }, 1800);
+      } catch (e) {
+        safeToast('Impossible de copier le lien.');
+      }
     };
+
+    const enrichedDates = useMemo(() => {
+      return dates.map((d) => {
+        const info =
+          typeof getOccurrenceInfo === 'function'
+            ? getOccurrenceInfo(d.event_date, d.recurrence || 'none')
+            : { days: 0, isPast: false, nextIso: d.event_date };
+        return { item: d, info };
+      });
+    }, [dates, getOccurrenceInfo]);
+
+    const upcomingDates = useMemo(
+      () => enrichedDates.filter((entry) => !entry.info.isPast),
+      [enrichedDates]
+    );
+
+    const pastDates = useMemo(
+      () => enrichedDates.filter((entry) => entry.info.isPast),
+      [enrichedDates]
+    );
+
+    const nextUpcomingDate = useMemo(() => {
+      if (upcomingDates.length === 0) return null;
+      return [...upcomingDates].sort((a, b) => a.info.days - b.info.days)[0];
+    }, [upcomingDates]);
+
+    const hasImminentDate = useMemo(
+      () => upcomingDates.some((entry) => entry.info.days >= 0 && entry.info.days <= 3),
+      [upcomingDates]
+    );
+
+    const visibleDates = useMemo(() => {
+      if (dateFilter === 'upcoming') return upcomingDates;
+      if (dateFilter === 'past') return pastDates;
+      return enrichedDates;
+    }, [dateFilter, enrichedDates, upcomingDates, pastDates]);
 
     const CreditCardIcon = Icons && Icons.CreditCard ? Icons.CreditCard : null;
     const ExternalLinkIcon = Icons && Icons.ExternalLink ? Icons.ExternalLink : null;
     const CopyIcon = Icons && Icons.Copy ? Icons.Copy : null;
     const TrashIcon = Icons && Icons.Trash ? Icons.Trash : null;
     const CalendarIcon = Icons && Icons.Calendar ? Icons.Calendar : null;
+    const PlusIcon = Icons && Icons.Plus ? Icons.Plus : null;
 
     const subTabs = [
-      { id: 'payments', label: 'Paiements' },
-      { id: 'wishlist', label: 'Wishlist' },
-      { id: 'dates', label: 'Dates' },
+      { id: 'payments', label: 'Paiements', count: links.length, alert: false },
+      { id: 'wishlist', label: 'Wishlist', count: wishItems.length, alert: false },
+      { id: 'dates', label: 'Dates', count: dates.length, alert: hasImminentDate },
     ];
 
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111114] border border-[#2c2518]">
-          {subTabs.map((st) => (
-            <button
-              key={st.id}
-              type="button"
-              onClick={() => setGoddessSubTab && setGoddessSubTab(st.id)}
-              className={`py-2.5 rounded-xl text-xs font-bold transition ${
-                goddessSubTab === st.id
-                  ? 'gold-btn'
-                  : 'text-[#9e947f] hover:text-[#f7f3e8]'
-              }`}
-            >
-              {st.label}
-            </button>
-          ))}
+          {subTabs.map((st) => {
+            const isActive = goddessSubTab === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setGoddessSubTab && setGoddessSubTab(st.id)}
+                className={`py-2.5 px-2 rounded-xl text-xs font-bold transition inline-flex items-center justify-center gap-1.5 ${
+                  isActive ? 'gold-btn' : 'text-[#9e947f] hover:text-[#f7f3e8]'
+                }`}
+              >
+                <span className="truncate">{st.label}</span>
+                <span
+                  className={`text-[10px] tabular-nums ${
+                    isActive ? 'opacity-80' : 'text-[#7a7160]'
+                  }`}
+                >
+                  ({st.count})
+                </span>
+                {st.alert && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      isActive ? 'bg-[#111114]' : 'bg-[#e7c86b]'
+                    }`}
+                    aria-label="Échéance proche"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
 
         {goddessSubTab === 'payments' && (
           <section className="space-y-4">
-            <h2 className="font-editorial font-bold text-xl flex items-center gap-2">
-              {CreditCardIcon ? (
-                <CreditCardIcon className="w-5 h-5 text-[#e5c158]" />
-              ) : null}
-              Liens de paiement
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-editorial font-bold text-xl flex items-center gap-2 min-w-0">
+                {CreditCardIcon ? (
+                  <CreditCardIcon className="w-5 h-5 text-[#e5c158] shrink-0" />
+                ) : null}
+                <span className="truncate">Liens de paiement</span>
+              </h2>
+              {isGoddess && (
+                <button
+                  type="button"
+                  onClick={() => setShowLinkModal(true)}
+                  className="px-3 py-2 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+                >
+                  {PlusIcon ? <PlusIcon className="w-3.5 h-3.5" /> : null}
+                  Ajouter
+                </button>
+              )}
+            </div>
 
-            {isGoddess && (
-             <form
+            {links.length === 0 ? (
+              <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
+                Aucun lien de paiement configuré.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {links.map((l) => {
+                  const safeHref = getSafeHref(l.url, normalizeUrl);
+                  const displayUrl = formatDisplayUrl(l.url);
+                  const isCopied = copiedLinkId === l.id;
+
+                  return (
+                    <div
+                      key={l.id}
+                      className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm text-[#f7f3e8] truncate">
+                          {l.platform}
+                        </div>
+                        <div className="text-xs text-[#9e947f] truncate" title={l.url}>
+                          {displayUrl || l.url}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {safeHref ? (
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold flex items-center gap-1"
+                          >
+                            Ouvrir
+                            {ExternalLinkIcon ? (
+                              <ExternalLinkIcon className="w-3.5 h-3.5" />
+                            ) : null}
+                          </a>
+                        ) : (
+                          <span className="px-2.5 py-2 rounded-xl bg-[#18181d] border border-rose-800/50 text-[11px] text-rose-300 font-semibold">
+                            Lien invalide
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleCopyLink(l)}
+                          aria-label={`Copier le lien ${l.platform}`}
+                          className={`px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1 transition ${
+                            isCopied
+                              ? 'bg-emerald-950/80 border border-emerald-700/60 text-emerald-300'
+                              : 'bg-[#18181d] border border-transparent text-[#c7bea9]'
+                          }`}
+                        >
+                          {isCopied ? (
+                            <span>Copié ✓</span>
+                          ) : CopyIcon ? (
+                            <CopyIcon className="w-4 h-4" />
+                          ) : (
+                            'Copier'
+                          )}
+                        </button>
+                        {isGoddess && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!sb || typeof runSb !== 'function') return;
+                              if (
+                                typeof window !== 'undefined' &&
+                                !window.confirm(`Supprimer le lien « ${l.platform} » ?`)
+                              ) {
+                                return;
+                              }
+                              await runSb(
+                                sb.from('payment_links').delete().eq('id', l.id),
+                                'Lien supprimé.'
+                              );
+                              safeReload();
+                            }}
+                            aria-label={`Supprimer le lien ${l.platform}`}
+                            className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400"
+                          >
+                            {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {showLinkModal && isGoddess && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+            onClick={() => setShowLinkModal(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-editorial font-bold text-xl">Ajouter un lien de paiement</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowLinkModal(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                >
+                  Fermer
+                </button>
+              </div>
+
+              <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!sb || typeof runSb !== 'function') return;
+                  if (!sb) return;
                   const platform = String((newLink && newLink.platform) || '').trim();
-                  const url = safeNormalizeUrl((newLink && newLink.url) || '');
+                  const safeUrl = getSafeHref((newLink && newLink.url) || '', normalizeUrl);
+                  if (!safeUrl) {
+                    safeToast('URL invalide (utilisez https://...)');
+                    return;
+                  }
                   const payload = {
                     goddess_id: goddessId,
                     platform,
                     label: platform,
-                    url,
+                    url: safeUrl,
                   };
                   let { error } = await sb.from('payment_links').insert(payload);
                   if (error && /column .*label/i.test(error.message || '')) {
@@ -111,148 +397,301 @@
                   if (typeof setNewLink === 'function') {
                     setNewLink({ platform: '', url: '' });
                   }
+                  setShowLinkModal(false);
                   safeReload();
                 }}
-                className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
+                className="space-y-2.5"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: Revolut, PayPal, Lydia..."
-                    value={(newLink && newLink.platform) || ''}
-                    onChange={(e) =>
-                      setNewLink &&
-                      setNewLink((prev) => ({ ...(prev || {}), platform: e.target.value }))
-                    }
-                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Lien (https://...)"
-                    value={(newLink && newLink.url) || ''}
-                    onChange={(e) =>
-                      setNewLink &&
-                      setNewLink((prev) => ({ ...(prev || {}), url: e.target.value }))
-                    }
-                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
-                  />
+                <input
+                  type="text"
+                  required
+                  placeholder="Plateforme (Ex: Revolut, PayPal, Lydia...)"
+                  value={(newLink && newLink.platform) || ''}
+                  onChange={(e) =>
+                    setNewLink &&
+                    setNewLink((prev) => ({ ...(prev || {}), platform: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="Lien (https://...)"
+                  value={(newLink && newLink.url) || ''}
+                  onChange={(e) =>
+                    setNewLink &&
+                    setNewLink((prev) => ({ ...(prev || {}), url: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowLinkModal(false)}
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                  >
+                    Ajouter ce lien
+                  </button>
                 </div>
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold"
-                >
-                  Ajouter ce lien
-                </button>
               </form>
+            </div>
+          </div>
+        )}
+
+        {goddessSubTab === 'wishlist' &&
+          (window.WishlistSection ? (
+            <window.WishlistSection
+              isGoddess={isGoddess}
+              goddessId={goddessId}
+              wishlist={wishItems}
+              newWish={newWish}
+              setNewWish={setNewWish}
+              Icons={Icons}
+              sb={sb}
+              runSb={runSb}
+              loadAllData={loadAllData}
+              normalizeUrl={normalizeUrl}
+              renderPriorityBadge={renderPriorityBadge}
+              handleUpdateWishlistPriority={handleUpdateWishlistPriority}
+            />
+          ) : (
+            <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
+              Le module Wishlist n&apos;est pas encore chargé.
+            </div>
+          ))}
+
+        {goddessSubTab === 'dates' && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-editorial font-bold text-xl flex items-center gap-2 min-w-0">
+                {CalendarIcon ? (
+                  <CalendarIcon className="w-5 h-5 text-[#e5c158] shrink-0" />
+                ) : null}
+                <span className="truncate">Dates importantes</span>
+              </h2>
+              {isGoddess && (
+                <button
+                  type="button"
+                  onClick={() => setShowDateModal(true)}
+                  className="px-3 py-2 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+                >
+                  {PlusIcon ? <PlusIcon className="w-3.5 h-3.5" /> : null}
+                  Ajouter
+                </button>
+              )}
+            </div>
+
+            {nextUpcomingDate && (
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/45 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#e7c86b] font-bold">
+                    Prochaine échéance
+                  </div>
+                  <div className="font-bold text-sm text-[#f7f3e8] truncate mt-0.5">
+                    {nextUpcomingDate.item.title}
+                  </div>
+                  <div className="text-xs text-[#c7bea9] tabular-nums">
+                    <span title={nextUpcomingDate.info.nextIso}>
+                      {formatShortDate(nextUpcomingDate.info.nextIso)}
+                    </span>
+                    {nextUpcomingDate.item.note ? ` • ${nextUpcomingDate.item.note}` : ''}
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full gold-btn text-xs font-extrabold tabular-nums shrink-0">
+                  {nextUpcomingDate.info.days === 0
+                    ? "Aujourd'hui !"
+                    : `J-${nextUpcomingDate.info.days}`}
+                </span>
+              </div>
             )}
 
-            {links.length === 0 ? (
+            {dates.length > 0 && pastDates.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  { id: 'all', label: `Toutes (${enrichedDates.length})` },
+                  { id: 'upcoming', label: `À venir (${upcomingDates.length})` },
+                  { id: 'past', label: `Passées (${pastDates.length})` },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDateFilter(tab.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                      dateFilter === tab.id
+                        ? 'gold-btn border-transparent'
+                        : 'bg-[#111114] border-[#2c2518] text-[#c7bea9]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {visibleDates.length === 0 ? (
               <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
-                Aucun lien de paiement configuré.
+                {dates.length === 0
+                  ? 'Aucune date importante enregistrée.'
+                  : 'Aucune date dans ce filtre.'}
               </div>
             ) : (
-              links.map((l) => (
-                <div
-                  key={l.id}
-                  className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm">{l.platform}</div>
-                    <div className="text-xs text-[#9e947f] truncate">{l.url}</div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <a
-                      href={l.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold flex items-center gap-1"
+              <div className="space-y-2.5">
+                {visibleDates.map(({ item: d, info }) => {
+                  const badgeLabel =
+                    info.days === 0
+                      ? "Aujourd'hui !"
+                      : info.days > 0
+                      ? `J-${info.days}`
+                      : `Passée (${Math.abs(info.days)}j)`;
+
+                  const badgeClass =
+                    info.days === 0
+                      ? 'gold-btn'
+                      : info.isPast
+                      ? 'bg-[#18181d] text-[#9e947f]'
+                      : 'bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b]';
+
+                  const recurrenceLabel =
+                    typeof formatDateRecurrence === 'function'
+                      ? formatDateRecurrence(d.recurrence)
+                      : d.recurrence;
+
+                  return (
+                    <div
+                      key={d.id}
+                      className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                        info.isPast
+                          ? 'bg-[#0b0b0e] border-[#241f16]'
+                          : 'bg-[#111114] border-[#2c2518]'
+                      }`}
                     >
-                      Ouvrir
-                      {ExternalLinkIcon ? (
-                        <ExternalLinkIcon className="w-3.5 h-3.5" />
-                      ) : null}
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (
-                          typeof navigator !== 'undefined' &&
-                          navigator.clipboard &&
-                          typeof navigator.clipboard.writeText === 'function'
-                        ) {
-                          navigator.clipboard.writeText(l.url);
-                        }
-                        safeToast('Lien copié !');
-                      }}
-                      className="p-2 rounded-xl bg-[#18181d] text-[#c7bea9]"
-                    >
-                      {CopyIcon ? <CopyIcon className="w-4 h-4" /> : 'Copier'}
-                    </button>
-                    {isGoddess && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!sb || typeof runSb !== 'function') return;
-                          await runSb(sb.from('payment_links').delete().eq('id', l.id));
-                          safeReload();
-                        }}
-                        className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400"
-                      >
-                        {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm flex items-center gap-2 flex-wrap">
+                          <span className="truncate">{d.title}</span>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums shrink-0 ${badgeClass}`}
+                          >
+                            {badgeLabel}
+                          </span>
+                          {d.recurrence && d.recurrence !== 'none' && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] shrink-0">
+                              {recurrenceLabel}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#9e947f] mt-0.5 tabular-nums line-clamp-2">
+                          <span title={info.nextIso}>{formatShortDate(info.nextIso)}</span>
+                          {d.recurrence &&
+                          d.recurrence !== 'none' &&
+                          info.nextIso !== d.event_date ? (
+                            <span title={d.event_date}>
+                              {' '}
+                              (init. {formatShortDate(d.event_date)})
+                            </span>
+                          ) : null}
+                          {d.note ? ` • ${d.note}` : ''}
+                        </div>
+                      </div>
+
+                      {isGoddess && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <select
+                            value={d.recurrence || 'none'}
+                            onChange={(e) =>
+                              handleUpdateDateRecurrence &&
+                              handleUpdateDateRecurrence(d, e.target.value)
+                            }
+                            aria-label={`Récurrence pour ${d.title}`}
+                            className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b]"
+                            title="Modifier la récurrence"
+                          >
+                            <option value="none">Ponct.</option>
+                            <option value="monthly">Mois</option>
+                            <option value="yearly">An</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!sb || typeof runSb !== 'function') return;
+                              if (
+                                typeof window !== 'undefined' &&
+                                !window.confirm(`Supprimer la date « ${d.title} » ?`)
+                              ) {
+                                return;
+                              }
+                              await runSb(
+                                sb.from('important_dates').delete().eq('id', d.id),
+                                'Date supprimée.'
+                              );
+                              safeReload();
+                            }}
+                            aria-label={`Supprimer la date ${d.title}`}
+                            className="p-2 text-[#9e947f] hover:text-rose-400"
+                          >
+                            {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </section>
         )}
 
-        {goddessSubTab === 'wishlist' && window.WishlistSection && (
-          <window.WishlistSection
-            isGoddess={isGoddess}
-            goddessId={goddessId}
-            wishlist={wishlist}
-            newWish={newWish}
-            setNewWish={setNewWish}
-            Icons={Icons}
-            sb={sb}
-            runSb={runSb}
-            loadAllData={loadAllData}
-            normalizeUrl={normalizeUrl}
-            renderPriorityBadge={renderPriorityBadge}
-            handleUpdateWishlistPriority={handleUpdateWishlistPriority}
-          />
-        )}
+        {showDateModal && isGoddess && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+            onClick={() => setShowDateModal(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-editorial font-bold text-xl">Ajouter une date importante</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowDateModal(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                >
+                  Fermer
+                </button>
+              </div>
 
-        {goddessSubTab === 'dates' && (
-          <section className="space-y-4">
-            <h2 className="font-editorial font-bold text-xl flex items-center gap-2">
-              {CalendarIcon ? (
-                <CalendarIcon className="w-5 h-5 text-[#e5c158]" />
-              ) : null}
-              Dates importantes
-            </h2>
-
-            {isGoddess && (
               <form
-                onSubmit={handleCreateImportantDate}
-                className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
+                onSubmit={async (e) => {
+                  if (typeof handleCreateImportantDate === 'function') {
+                    const res = await handleCreateImportantDate(e);
+                    if (res !== false) setShowDateModal(false);
+                  } else {
+                    e.preventDefault();
+                    setShowDateModal(false);
+                  }
+                }}
+                className="space-y-2.5"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Titre (ex: Anniversaire)"
-                    value={(newDate && newDate.title) || ''}
-                    onChange={(e) =>
-                      setNewDate &&
-                      setNewDate((prev) => ({ ...(prev || {}), title: e.target.value }))
-                    }
-                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
-                  />
+                <input
+                  type="text"
+                  required
+                  placeholder="Titre (ex: Anniversaire)"
+                  value={(newDate && newDate.title) || ''}
+                  onChange={(e) =>
+                    setNewDate &&
+                    setNewDate((prev) => ({ ...(prev || {}), title: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-2">
                   <input
                     type="date"
                     required
@@ -261,19 +700,7 @@
                       setNewDate &&
                       setNewDate((prev) => ({ ...(prev || {}), date: e.target.value }))
                     }
-                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    placeholder="Note"
-                    value={(newDate && newDate.note) || ''}
-                    onChange={(e) =>
-                      setNewDate &&
-                      setNewDate((prev) => ({ ...(prev || {}), note: e.target.value }))
-                    }
-                    className="sm:col-span-2 bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
+                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
                   />
                   <select
                     value={(newDate && newDate.recurrence) || 'none'}
@@ -291,102 +718,34 @@
                     <option value="yearly">Tous les ans</option>
                   </select>
                 </div>
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold"
-                >
-                  Ajouter la date
-                </button>
-              </form>
-            )}
-
-            {dates.map((d) => {
-              const info =
-                typeof getOccurrenceInfo === 'function'
-                  ? getOccurrenceInfo(d.event_date, d.recurrence || 'none')
-                  : { days: 0, isPast: false, nextIso: d.event_date };
-
-              const badgeLabel =
-                info.days === 0
-                  ? "Aujourd'hui !"
-                  : info.days > 0
-                  ? `J-${info.days}`
-                  : `Passée (${Math.abs(info.days)}j)`;
-
-              const badgeClass =
-                info.days === 0
-                  ? 'gold-btn'
-                  : info.isPast
-                  ? 'bg-[#18181d] text-[#9e947f]'
-                  : 'bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b]';
-
-              const recurrenceLabel =
-                typeof formatDateRecurrence === 'function'
-                  ? formatDateRecurrence(d.recurrence)
-                  : d.recurrence;
-
-              return (
-                <div
-                  key={d.id}
-                  className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm flex items-center gap-2 flex-wrap">
-                      <span>{d.title}</span>
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums ${badgeClass}`}
-                      >
-                        {badgeLabel}
-                      </span>
-                      {d.recurrence && d.recurrence !== 'none' && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b]">
-                          {recurrenceLabel}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-[#9e947f] mt-0.5 tabular-nums">
-                      {info.nextIso}
-                      {d.recurrence &&
-                      d.recurrence !== 'none' &&
-                      info.nextIso !== d.event_date
-                        ? ` (init. ${d.event_date})`
-                        : ''}
-                      {d.note ? ` • ${d.note}` : ''}
-                    </div>
-                  </div>
-
-                  {isGoddess && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <select
-                        value={d.recurrence || 'none'}
-                        onChange={(e) =>
-                          handleUpdateDateRecurrence &&
-                          handleUpdateDateRecurrence(d, e.target.value)
-                        }
-                        className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b]"
-                        title="Modifier la récurrence"
-                      >
-                        <option value="none">Ponct.</option>
-                        <option value="monthly">Mois</option>
-                        <option value="yearly">An</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!sb || typeof runSb !== 'function') return;
-                          await runSb(sb.from('important_dates').delete().eq('id', d.id));
-                          safeReload();
-                        }}
-                        className="p-2 text-[#9e947f] hover:text-rose-400"
-                      >
-                        {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
-                      </button>
-                    </div>
-                  )}
+                <input
+                  type="text"
+                  placeholder="Note (optionnel)"
+                  value={(newDate && newDate.note) || ''}
+                  onChange={(e) =>
+                    setNewDate &&
+                    setNewDate((prev) => ({ ...(prev || {}), note: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowDateModal(false)}
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                  >
+                    Ajouter la date
+                  </button>
                 </div>
-              );
-            })}
-          </section>
+              </form>
+            </div>
+          </div>
         )}
       </div>
     );
