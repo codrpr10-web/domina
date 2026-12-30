@@ -77,7 +77,19 @@
       { id: 1, label: 'Lun' }, { id: 2, label: 'Mar' }, { id: 3, label: 'Mer' },
       { id: 4, label: 'Jeu' }, { id: 5, label: 'Ven' }, { id: 6, label: 'Sam' }, { id: 0, label: 'Dim' }
     ];
-    const todayIso = () => {
+   const todayIso = () => {
+      try {
+        const parts = new Intl.DateTimeFormat('fr-CA', {
+          timeZone: 'Europe/Paris',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).formatToParts(new Date());
+        const y = parts.find((p) => p.type === 'year')?.value;
+        const m = parts.find((p) => p.type === 'month')?.value;
+        const d = parts.find((p) => p.type === 'day')?.value;
+        if (y && m && d) return `${y}-${m}-${d}`;
+      } catch (_) {}
       const now = new Date();
       const y = now.getFullYear();
       const m = String(now.getMonth() + 1).padStart(2, '0');
@@ -215,7 +227,13 @@
             )[0];
           }
         }
-
+          if (!forGoddess) {
+          const todayRejected = list.find((i) => i.date_label === today && i.status === 'rejected');
+          const hasTodayActiveOrDone = list.some(
+            (i) => i.date_label === today && ['pending', 'submitted', 'validated'].includes(i.status)
+          );
+          if (todayRejected && !hasTodayActiveOrDone) return todayRejected;
+        }
         return [...list].sort((a, b) => {
           const aToday = a.date_label === today ? 1 : 0;
           const bToday = b.date_label === today ? 1 : 0;
