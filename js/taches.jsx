@@ -181,6 +181,15 @@
         if (dateLabel === todayKey && inst?._dogTaskState?.isRejected && !activeMap.has(key)) {
           activeMap.set(key, inst);
         }
+        // Conserve aussi les tâches hors délai (missed / is_overdue) du jour dans Mes Tâches
+      for (const [key, inst] of historyMap.entries()) {
+        const dateLabel = String(inst?.date_label || '').slice(0, 10);
+        const st = String(inst?.status || '').toLowerCase();
+        const isMissedToday = dateLabel === todayKey && (st === 'missed' || Boolean(inst?.is_overdue));
+        if (isMissedToday && !activeMap.has(key)) {
+          activeMap.set(key, inst);
+        }
+      }
       }
 
       const active = Array.from(activeMap.values()).sort((a, b) =>
