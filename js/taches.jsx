@@ -1,6 +1,85 @@
 (() => {
   const { useMemo, useState } = window.React || React;
 
+  function getParisDateKey(date = new Date()) {
+    try {
+      const parts = new Intl.DateTimeFormat('fr-CA', {
+        timeZone: 'Europe/Paris',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(date);
+      const y = parts.find((p) => p.type === 'year')?.value;
+      const m = parts.find((p) => p.type === 'month')?.value;
+      const d = parts.find((p) => p.type === 'day')?.value;
+      if (y && m && d) return `${y}-${m}-${d}`;
+    } catch (_) {
+      // Repli local
+    }
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 10);
+  }
+
+  function getDogTaskState(inst, todayKey) {
+    const dateLabel = String(inst?.date_label || '').slice(0, 10);
+    const isPastDay = Boolean(dateLabel && todayKey && dateLabel < todayKey);
+    const status = String(inst?.status || 'pending').toLowerCase();
+
+    if (status === 'validated') {
+      return {
+        statusLabel: 'Validée',
+        canSubmit: false,
+        isPastDay,
+        isPendingValidation: false,
+        isValidated: true,
+        isReadOnlyHistory: true,
+      };
+    }
+
+    if (status === 'submitted' || status === 'pending_validation') {
+      return {
+        statusLabel: 'En attente de validation',
+        canSubmit: false,
+        isPastDay,
+        isPendingValidation: true,
+        isValidated: false,
+        isReadOnlyHistory: false,
+      };
+    }
+
+    if (isPastDay) {
+      return {
+        statusLabel: status === 'missed' ? 'Hors délai (cumulée)' : 'Expirée',
+        canSubmit: false,
+        isPastDay: true,
+        isPendingValidation: false,
+        isValidated: false,
+        isReadOnlyHistory: true,
+      };
+    }
+
+    if (inst?.is_overdue || status === 'missed') {
+      return {
+        statusLabel: 'Heure dépassée',
+        canSubmit: false,
+        isPastDay: false,
+        isPendingValidation: false,
+        isValidated: false,
+        isReadOnlyHistory: false,
+      };
+    }
+
+    return {
+      statusLabel: 'À faire',
+      canSubmit: true,
+      isPastDay: false,
+      isPendingValidation: false,
+      isValidated: false,
+      isReadOnlyHistory: false,
+    };
+  }
+
   const TasksSection = ({
     isGoddess,
     myDogs = [],
@@ -43,6 +122,7 @@
   }) => {
     const [ruleFilterDog, setRuleFilterDog] = useState('all');
     const sbClient = sbProp || window.sb;
+    const todayKey = useMemo(() => getParisDateKey(), []);
 
     const visibleRules = useMemo(() => {
       if (ruleFilterDog === 'all') return taskTemplates;
@@ -55,6 +135,44 @@
       });
     }, [taskTemplates, ruleFilterDog, getTemplateTargetDogs, myDogs]);
 
+    const { safeActiveDogTasks, safeHistoryDogTasks } = useMemo(() => {
+      const activeList = Array.isArray(activeDogTasks) ? activeDogTasks : [];
+      const historyList = Array.isArray(historyDogTasks) ? historyDogTasks : [];
+
+      const active = [];
+      const historyMap = new Map();
+
+      for (const inst of historyList) {
+        if (!inst) continue;
+        const key = inst.id ?? `${inst.template_id || ''}-${inst.date_label || ''}`;
+        historyMap.set(key, {
+          ...inst,
+          _dogTaskState: getDogTaskState(inst, todayKey),
+        });
+      }
+
+      for (const inst of activeList) {
+        if (!inst) continue;
+        const state = getDogTaskState(inst, todayKey);
+        const enriched = { ...inst, _dogTaskState: state };
+
+        if (state.isReadOnlyHistory) {
+          const key = inst.id ?? `${inst.template_id || ''}-${inst.date_label || ''}`;
+          if (!historyMap.has(key)) {
+            historyMap.set(key, enriched);
+          }
+        } else {
+          active.push(enriched);
+        }
+      }
+
+      const history = Array.from(historyMap.values()).sort((a, b) =>
+        String(b.date_label || '').localeCompare(String(a.date_label || ''))
+      );
+
+      return { safeActiveDogTasks: active, safeHistoryDogTasks: history };
+    }, [activeDogTasks, historyDogTasks, todayKey]);
+
     const RepeatIcon = Icons?.Repeat;
     const ZapIcon = Icons?.Zap;
     const ClockIcon = Icons?.Clock;
@@ -62,6 +180,44 @@
 
     const renderSectionHeader = (props) =>
       typeof SectionHeader === 'function' ? <SectionHeader {...props} /> : null;
+
+    const renderDogCardWithState = (inst, isHistory) => {
+      const state = inst?._dogTaskState || getDogTaskState(inst, todayKey);
+      const card =
+        typeof renderDogTaskCard === 'function'
+          ? renderDogTaskCard(inst, isHistory, state)
+          : null;
+
+      if (!card) return null;
+
+      return (
+        <div key={inst.id ?? `${inst.template_id}-${inst.date_label}`} className="space-y-1.5">
+          <div className="flex items-center justify-between px-1 text-[11px]">
+            <span className="text-[#9e947f] tabular-nums">{inst.date_label || ''}</span>
+            <span
+              className={`px-2 py-0.5 rounded-full font-bold border ${
+                state.isValidated
+                  ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                  : state.isPendingValidation
+                  ? 'bg-amber-950/70 border-amber-700/50 text-amber-300'
+                  : state.isPastDay
+                  ? 'bg-[#18181d] border-[#2c2518] text-[#9e947f]'
+                  : 'bg-[#1f190c] border-[#d4af37]/40 text-[#e7c86b]'
+              }`}
+            >
+              {state.statusLabel}
+            </span>
+          </div>
+          <div
+            className={
+              !isHistory && !state.canSubmit ? 'pointer-events-none opacity-85' : undefined
+            }
+          >
+            {card}
+          </div>
+        </div>
+      );
+    };
 
     if (!isGoddess) {
       return (
@@ -84,29 +240,29 @@
             icon: ClockIcon,
             iconClass: 'text-[#e5c158]',
             title: 'Mes Tâches',
-            count: activeDogTasks.length,
+            count: safeActiveDogTasks.length,
           })}
 
-          {activeDogTasks.length === 0 ? (
+          {safeActiveDogTasks.length === 0 ? (
             <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
               Aucune tâche pour le moment.
             </div>
           ) : (
-            activeDogTasks.map((inst) => renderDogTaskCard?.(inst, false))
+            safeActiveDogTasks.map((inst) => renderDogCardWithState(inst, false))
           )}
 
           {CollapsibleHistory && (
             <CollapsibleHistory
               title="Historique des tâches"
-              count={historyDogTasks.length}
+              count={safeHistoryDogTasks.length}
               open={Boolean(historyOpen?.dogTasks)}
               onToggle={() => toggleHistory?.('dogTasks')}
               badgeClass="text-emerald-300"
             >
-              {historyDogTasks.length === 0 ? (
+              {safeHistoryDogTasks.length === 0 ? (
                 <p className="text-xs text-[#9e947f]">Aucune tâche dans l&apos;historique.</p>
               ) : (
-                historyDogTasks.map((inst) => renderDogTaskCard?.(inst, true))
+                safeHistoryDogTasks.map((inst) => renderDogCardWithState(inst, true))
               )}
             </CollapsibleHistory>
           )}
