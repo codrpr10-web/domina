@@ -68,6 +68,7 @@
       setNewWish,
       renderPriorityBadge,
       handleUpdateWishlistPriority,
+      renderWishlistForm,
       sortedDates = [],
       newDate = { title: '', date: '', note: '', recurrence: 'none' },
       setNewDate,
@@ -84,6 +85,7 @@
     } = props || {};
 
     const [showLinkModal, setShowLinkModal] = useState(false);
+    const [showWishModal, setShowWishModal] = useState(false);
     const [showDateModal, setShowDateModal] = useState(false);
     const [copiedLinkId, setCopiedLinkId] = useState(null);
     const [dateFilter, setDateFilter] = useState('all'); // all | upcoming | past
@@ -95,7 +97,7 @@
     const dates = Array.isArray(sortedDates) ? sortedDates : [];
 
     useEffect(() => {
-      const isModalOpen = showLinkModal || showDateModal;
+      const isModalOpen = showLinkModal || showWishModal || showDateModal;
       if (!isModalOpen) return;
 
       const prevOverflow = document.body.style.overflow;
@@ -104,6 +106,7 @@
       const onKeyDown = (e) => {
         if (e.key === 'Escape') {
           setShowLinkModal(false);
+          setShowWishModal(false);
           setShowDateModal(false);
         }
       };
@@ -112,7 +115,7 @@
         document.body.style.overflow = prevOverflow;
         window.removeEventListener('keydown', onKeyDown);
       };
-    }, [showLinkModal, showDateModal]);
+    }, [showLinkModal, showWishModal, showDateModal]);
 
     useEffect(() => {
       return () => {
@@ -444,27 +447,142 @@
           </div>
         )}
 
-        {goddessSubTab === 'wishlist' &&
-          (window.WishlistSection ? (
-            <window.WishlistSection
-              isGoddess={isGoddess}
-              goddessId={goddessId}
-              wishlist={wishItems}
-              newWish={newWish}
-              setNewWish={setNewWish}
-              Icons={Icons}
-              sb={sb}
-              runSb={runSb}
-              loadAllData={loadAllData}
-              normalizeUrl={normalizeUrl}
-              renderPriorityBadge={renderPriorityBadge}
-              handleUpdateWishlistPriority={handleUpdateWishlistPriority}
-            />
-          ) : (
-            <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
-              Le module Wishlist n&apos;est pas encore chargé.
+        {goddessSubTab === 'wishlist' && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-editorial font-bold text-xl truncate">Wishlist</h2>
+              {isGoddess && (
+                <button
+                  type="button"
+                  onClick={() => setShowWishModal(true)}
+                  className="px-3 py-2 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+                >
+                  {PlusIcon ? <PlusIcon className="w-3.5 h-3.5" /> : null}
+                  Ajouter
+                </button>
+              )}
             </div>
-          ))}
+
+            {window.WishlistSection ? (
+              <window.WishlistSection
+                isGoddess={isGoddess}
+                goddessId={goddessId}
+                wishlist={wishItems}
+                newWish={newWish}
+                setNewWish={setNewWish}
+                Icons={Icons}
+                sb={sb}
+                runSb={runSb}
+                loadAllData={loadAllData}
+                normalizeUrl={normalizeUrl}
+                renderPriorityBadge={renderPriorityBadge}
+                handleUpdateWishlistPriority={handleUpdateWishlistPriority}
+                hideInlineForm={true}
+                isAddModalOpen={showWishModal}
+                onCloseAddModal={() => setShowWishModal(false)}
+              />
+            ) : (
+              <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
+                Le module Wishlist n&apos;est pas encore chargé.
+              </div>
+            )}
+          </section>
+        )}
+
+        {showWishModal && isGoddess && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+            onClick={() => setShowWishModal(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-editorial font-bold text-xl">Ajouter à la wishlist</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowWishModal(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                >
+                  Fermer
+                </button>
+              </div>
+
+              {typeof renderWishlistForm === 'function' ? (
+                renderWishlistForm({ onSuccess: () => setShowWishModal(false) })
+              ) : (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!sb) return;
+                    const title = String((newWish && newWish.title) || '').trim();
+                    if (!title) return;
+                    const rawUrl = String((newWish && newWish.url) || '').trim();
+                    const safeUrl = rawUrl ? getSafeHref(rawUrl, normalizeUrl) : null;
+                    const payload = {
+                      goddess_id: goddessId,
+                      title,
+                      url: safeUrl || rawUrl || null,
+                      priority: (newWish && newWish.priority) || 'medium',
+                    };
+                    const { error } = await sb.from('wishlist_items').insert(payload);
+                    if (error) {
+                      safeToast('Erreur : ' + error.message);
+                      return;
+                    }
+                    safeToast('Souhait ajouté !');
+                    if (typeof setNewWish === 'function') {
+                      setNewWish({ title: '', url: '', priority: 'medium' });
+                    }
+                    setShowWishModal(false);
+                    safeReload();
+                  }}
+                  className="space-y-2.5"
+                >
+                  <input
+                    type="text"
+                    required
+                    placeholder="Titre du souhait"
+                    value={(newWish && newWish.title) || ''}
+                    onChange={(e) =>
+                      setNewWish &&
+                      setNewWish((prev) => ({ ...(prev || {}), title: e.target.value }))
+                    }
+                    className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Lien (optionnel, https://...)"
+                    value={(newWish && newWish.url) || ''}
+                    onChange={(e) =>
+                      setNewWish &&
+                      setNewWish((prev) => ({ ...(prev || {}), url: e.target.value }))
+                    }
+                    className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                  />
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowWishModal(false)}
+                      className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                    >
+                      Ajouter ce souhait
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
 
         {goddessSubTab === 'dates' && (
           <section className="space-y-4">
