@@ -157,7 +157,7 @@
                   : 'text-[#b8afa0] hover:text-[#f7f3e8]'
               }`}
             >
-              Tirage {pendingList.length > 0 ? `(${pendingList.length})` : ''}
+              Roues {pendingList.length > 0 ? `(${pendingList.length})` : ''}
             </button>
             <button
               type="button"
@@ -168,7 +168,7 @@
                   : 'text-[#b8afa0] hover:text-[#f7f3e8]'
               }`}
             >
-              Roues ({wheelList.length})
+              Modifications ({wheelList.length})
             </button>
             <button
               type="button"
