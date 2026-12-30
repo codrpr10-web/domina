@@ -148,11 +148,22 @@
     };
     const formatDateRecurrence = (recurrence) => (recurrence === 'yearly' ? 'Tous les ans' : recurrence === 'monthly' ? 'Tous les mois' : 'Ponctuelle');
     const isTaskExpiredNextDay = (inst) => Boolean(inst && inst.status === 'pending' && inst.date_label && inst.date_label < todayIso());
-    const isTaskPastDeadline = (inst) => {
+   const isTaskPastDeadline = (inst) => {
       if (!inst || inst.status !== 'pending') return false;
       const today = todayIso();
       if (inst.date_label < today) return true;
       if (inst.date_label === today && inst.deadline_time) {
+        try {
+          const parts = new Intl.DateTimeFormat('fr-FR', {
+            timeZone: 'Europe/Paris',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          }).formatToParts(new Date());
+          const hh = parts.find((p) => p.type === 'hour')?.value;
+          const mm = parts.find((p) => p.type === 'minute')?.value;
+          if (hh && mm) return `${hh}:${mm}` > inst.deadline_time;
+        } catch (_) {}
         const now = new Date();
         return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` > inst.deadline_time;
       }
