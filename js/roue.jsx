@@ -179,7 +179,7 @@
                   : 'text-[#b8afa0] hover:text-[#f7f3e8]'
               }`}
             >
-              Modèles ({presets.length})
+              Punitions ({presets.length})
             </button>
           </div>
 
