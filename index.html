@@ -2789,17 +2789,17 @@
                       <div className="text-[10px] text-[#9e947f] tabular-nums">~{draft.sizeKb} Ko</div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 w-full">
+                  <div className="grid grid-cols-2 gap-1 w-full">
                     <button type="button" disabled={isUploading} onClick={() => handleSendDraftProof(inst)} className="regence-proof-btn w-full rounded-lg gold-btn text-[11px] font-extrabold whitespace-nowrap disabled:opacity-50">{isUploading ? 'Envoi...' : 'Envoyer'}</button>
                     <button type="button" disabled={isUploading} onClick={() => clearProofDraft(inst.id)} className="regence-proof-btn w-full rounded-lg bg-[#18181d] border border-[#3d321c] text-[11px] font-bold text-[#c7bea9] whitespace-nowrap">Changer</button>
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-1.5 w-full">
+                <div className="grid grid-cols-2 gap-1 w-full">
                   <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
                   <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
-                  <label htmlFor={camId} className={`regence-proof-btn w-full rounded-lg gold-btn text-[11px] font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-3.5 h-3.5 shrink-0" /><span>Appareil</span></label>
-                  <label htmlFor={galId} className={`regence-proof-btn w-full rounded-lg bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-3.5 h-3.5 shrink-0" /><span>Galerie</span></label>
+                  <label htmlFor={camId} className={`regence-proof-btn w-full rounded-lg gold-btn text-[11px] font-extrabold flex items-center justify-center gap-1 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-3.5 h-3.5 shrink-0" /><span>Appareil</span></label>
+                  <label htmlFor={galId} className={`regence-proof-btn w-full rounded-lg bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-3.5 h-3.5 shrink-0" /><span>Galerie</span></label>
                 </div>
               )
             )}
