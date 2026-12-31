@@ -866,6 +866,7 @@
                     const isPausedGlobal = rule.is_active === false;
                     const pausedDogs = getPausedDogIds(rule);
                     const isDogPaused = rule.dog_id ? pausedDogs.includes(rule.dog_id) : false;
+                    const isAnyPaused = isPausedGlobal || isDogPaused;
                     const isTriggering = busyTriggerRuleId === rule.id;
                     const isDeleting = busyDeleteRuleId === rule.id;
                     const isTogglingPause =
@@ -875,17 +876,27 @@
                     return (
                       <div
                         key={rule.id}
-                        className={`p-3 rounded-xl bg-[#070708] border border-[#2c2518] space-y-2 text-xs ${
-                          isPausedGlobal || isDogPaused ? 'opacity-65' : ''
+                        className={`p-3 rounded-xl bg-[#070708] border space-y-2 text-xs ${
+                          isAnyPaused ? 'border-amber-700/50 opacity-85' : 'border-[#2c2518]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-bold text-[#f7f3e8] truncate">
-                              {rule.title}{' '}
-                              {(isPausedGlobal || isDogPaused) && (
-                                <span className="text-[10px] text-amber-300 font-semibold">
-                                  · En pause
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-[#f7f3e8] truncate">
+                                {rule.title}
+                              </span>
+                              {isPausedGlobal ? (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-600/60 text-amber-300 text-[10px] font-bold">
+                                  En pause globale
+                                </span>
+                              ) : isDogPaused ? (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-600/60 text-amber-300 text-[10px] font-bold">
+                                  En pause pour {dog?.username || 'ce chien'}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-700/40 text-emerald-300 text-[10px] font-bold">
+                                  Actif
                                 </span>
                               )}
                             </div>
@@ -895,7 +906,7 @@
                               {rule.require_proof ? ' • Photo' : ''}
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                             <button
                               type="button"
                               disabled={isTogglingPause || isTriggering || isDeleting}
@@ -906,9 +917,17 @@
                                   dogId: rule.dog_id || null,
                                 })
                               }
-                              className="px-2 py-1.5 rounded-lg bg-[#141418] border border-[#2c2518] text-[10px] font-bold text-[#c7bea9] hover:text-[#e7c86b] disabled:opacity-50"
+                              className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold disabled:opacity-50 ${
+                                isAnyPaused
+                                  ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300'
+                                  : 'bg-amber-950/60 border-amber-700/50 text-amber-200'
+                              }`}
                             >
-                              {isPausedGlobal || isDogPaused ? 'Reprendre' : 'Pause'}
+                              {isTogglingPause
+                                ? '…'
+                                : isAnyPaused
+                                ? 'Réactiver'
+                                : 'Mettre en pause'}
                             </button>
                             <button
                               type="button"
@@ -988,6 +1007,11 @@
               const targets = getTemplateTargetDogs?.(tpl, myDogs) || [];
               const pausedDogs = getPausedDogIds(tpl);
               const isPausedGlobal = tpl.is_active === false;
+              const pausedCount = targets.filter((d) => pausedDogs.includes(d.id)).length;
+              const isPartialPause =
+                !isPausedGlobal && pausedCount > 0 && pausedCount < targets.length;
+              const isAllDogsPaused =
+                !isPausedGlobal && targets.length > 0 && pausedCount === targets.length;
               const assignLabel =
                 targets.length === myDogs.length && myDogs.length > 1
                   ? 'Tous les chiens'
@@ -998,17 +1022,35 @@
               return (
                 <div
                   key={tpl.id}
-                  className={`p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2 ${
-                    isPausedGlobal ? 'opacity-65' : ''
+                  className={`p-3.5 rounded-2xl bg-[#111114] border space-y-2.5 ${
+                    isPausedGlobal || isAllDogsPaused
+                      ? 'border-amber-700/50 opacity-85'
+                      : isPartialPause
+                      ? 'border-amber-700/35'
+                      : 'border-[#2c2518]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-[#f7f3e8] truncate">
-                        {tpl.title}{' '}
-                        {isPausedGlobal && (
-                          <span className="text-[10px] text-amber-300 font-semibold">
-                            · En pause
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-semibold text-sm text-[#f7f3e8] truncate">
+                          {tpl.title}
+                        </span>
+                        {isPausedGlobal ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-600/60 text-amber-300 text-[10px] font-bold">
+                            Pause globale
+                          </span>
+                        ) : isAllDogsPaused ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-600/60 text-amber-300 text-[10px] font-bold">
+                            En pause pour tous
+                          </span>
+                        ) : isPartialPause ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/70 border border-amber-700/50 text-amber-300 text-[10px] font-bold">
+                            Pause partielle ({pausedCount}/{targets.length})
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-700/40 text-emerald-300 text-[10px] font-bold">
+                            Actif
                           </span>
                         )}
                       </div>
@@ -1022,9 +1064,17 @@
                         type="button"
                         disabled={isTogglingGlobal || isDeletingTpl}
                         onClick={() => toggleRulePause({ table: 'task_templates', rule: tpl })}
-                        className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-[10px] font-bold text-[#c7bea9] hover:text-[#e7c86b] disabled:opacity-50"
+                        className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold disabled:opacity-50 ${
+                          isPausedGlobal
+                            ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300'
+                            : 'bg-amber-950/60 border-amber-700/50 text-amber-200'
+                        }`}
                       >
-                        {isPausedGlobal ? 'Reprendre' : 'Pause'}
+                        {isTogglingGlobal
+                          ? '…'
+                          : isPausedGlobal
+                          ? 'Réactiver tout'
+                          : 'Pause globale'}
                       </button>
                       <button
                         type="button"
@@ -1051,32 +1101,41 @@
                   </div>
 
                   {targets.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#241f18]">
-                      {targets.map((dog) => {
-                        const isDogPaused = pausedDogs.includes(dog.id);
-                        const isBusyDog = busyPauseKey === `task_templates:${tpl.id}:${dog.id}`;
-                        return (
-                          <button
-                            key={dog.id}
-                            type="button"
-                            disabled={isBusyDog || isPausedGlobal}
-                            onClick={() =>
-                              toggleRulePause({
-                                table: 'task_templates',
-                                rule: tpl,
-                                dogId: dog.id,
-                              })
-                            }
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition disabled:opacity-50 ${
-                              isDogPaused
-                                ? 'bg-amber-950/70 border-amber-700/50 text-amber-300'
-                                : 'bg-[#070708] border-[#2c2518] text-[#9e947f] hover:text-[#f7f3e8]'
-                            }`}
-                          >
-                            {isDogPaused ? `Pause ${dog.username}` : `Actif ${dog.username}`}
-                          </button>
-                        );
-                      })}
+                    <div className="space-y-1.5 pt-2 border-t border-[#241f18]">
+                      <div className="text-[10px] text-[#9e947f]">
+                        Contrôle par chien (cliquer pour basculer) :
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {targets.map((dog) => {
+                          const isDogPaused = pausedDogs.includes(dog.id);
+                          const isBusyDog = busyPauseKey === `task_templates:${tpl.id}:${dog.id}`;
+                          return (
+                            <button
+                              key={dog.id}
+                              type="button"
+                              disabled={isBusyDog || isPausedGlobal}
+                              onClick={() =>
+                                toggleRulePause({
+                                  table: 'task_templates',
+                                  rule: tpl,
+                                  dogId: dog.id,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition disabled:opacity-50 ${
+                                isDogPaused
+                                  ? 'bg-amber-950/80 border-amber-600/60 text-amber-300'
+                                  : 'bg-[#070708] border-[#2c2518] text-[#c7bea9] hover:border-[#d4af37]/50'
+                              }`}
+                            >
+                              {isBusyDog
+                                ? '…'
+                                : isDogPaused
+                                ? `⏸ ${dog.username} (en pause)`
+                                : `▶ ${dog.username} (actif)`}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
