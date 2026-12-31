@@ -1,7 +1,7 @@
 (function () {
   // [REACT] Hooks locaux avec repli sûr si React n'est pas encore prêt
   const ReactLib = window.React || {};
-  const { useState, useEffect } = ReactLib;
+  const { useState, useEffect, useMemo } = ReactLib;
 
   function RewardsSection(props) {
     const {
@@ -38,9 +38,10 @@
     const pendingList = Array.isArray(pendingRedemptions) ? pendingRedemptions : [];
     const historyList = Array.isArray(historyRedemptions) ? historyRedemptions : [];
 
-    // [ÉTATS UI] Fenêtres modales Déesse
+    // [ÉTATS UI] Fenêtres modales Déesse & filtre par chien
     const [showDeductModal, setShowDeductModal] = useState(false);
     const [showAddRewardModal, setShowAddRewardModal] = useState(false);
+    const [dogFilter, setDogFilter] = useState('all');
 
     // [ANTI-DOUBLON] États de verrouillage locaux (reset garantis via try / finally)
     const [busyRedemptionId, setBusyRedemptionId] = useState(null); // Validation d'un achat (par rd.id)
@@ -110,10 +111,22 @@
     const TrashIcon = Icons && Icons.Trash ? Icons.Trash : null;
     const MinusCircleIcon = Icons && Icons.MinusCircle ? Icons.MinusCircle : null;
     const AwardIcon = Icons && Icons.Award ? Icons.Award : null;
-    const PlusIcon = Icons && Icons.Plus ? Icons.Plus : null;
+
+    // [FILTRAGE DÉESSE] Achats en attente & historique filtrés par chien
+    const filteredPending = useMemo(() => {
+      if (dogFilter === 'all') return pendingList;
+      return pendingList.filter((rd) => rd.dog_id === dogFilter);
+    }, [pendingList, dogFilter]);
+
+    const filteredHistory = useMemo(() => {
+      if (dogFilter === 'all') return historyList;
+      return historyList.filter((rd) => rd.dog_id === dogFilter);
+    }, [historyList, dogFilter]);
 
     // ==================== VUE DÉESSE ====================
     if (isGoddess) {
+      const quickDeductValues = [10, 25, 50];
+
       return (
         <div className="space-y-6">
           {/* [DÉESSE] Barre d'actions compacte (ouvre les modales Retirer / Ajouter) */}
@@ -136,7 +149,7 @@
             </button>
           </section>
 
-          {/* [MODALE DÉESSE] Retirer des points */}
+          {/* [MODALE DÉESSE] Retirer des points + boutons rapides */}
           {showDeductModal && (
             <div
               className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -226,6 +239,32 @@
                       className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm disabled:opacity-50"
                     />
                   </div>
+
+                  {/* [BOUTONS RAPIDES] -10, -25, -50 pts */}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {quickDeductValues.map((val) => {
+                      const isSelected = Number(pointsAdjust && pointsAdjust.amount) === val;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          disabled={busyDeductPoints}
+                          onClick={() =>
+                            setPointsAdjust &&
+                            setPointsAdjust((p) => ({ ...(p || {}), amount: String(val) }))
+                          }
+                          className={`py-1.5 rounded-xl text-xs font-bold border transition disabled:opacity-50 ${
+                            isSelected
+                              ? 'bg-rose-900/80 border-rose-500/70 text-rose-100'
+                              : 'bg-[#070708] border-[#2c2518] text-[#c7bea9] hover:border-rose-700/50'
+                          }`}
+                        >
+                          -{val} pts
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <input
                     type="text"
                     disabled={busyDeductPoints}
@@ -433,17 +472,38 @@
             })}
           </section>
 
+          {/* [FILTRE PAR CHIEN] Partagé entre Achats à valider et Historique */}
+          {dogs.length > 1 && (pendingList.length > 0 || historyList.length > 0) && (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-[11px] uppercase tracking-wider text-[#9e947f] font-bold">
+                Filtrer par chien
+              </span>
+              <select
+                value={dogFilter}
+                onChange={(e) => setDogFilter(e.target.value)}
+                className="bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-1.5 text-xs text-[#e7c86b] font-semibold"
+              >
+                <option value="all">Tous les chiens</option>
+                {dogs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.username}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* [DÉESSE] Achats à valider (anti-doublon: busyRedemptionId) */}
           <section className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">
-              Achats à valider ({pendingList.length})
+              Achats à valider ({filteredPending.length})
             </h3>
-            {pendingList.length === 0 ? (
+            {filteredPending.length === 0 ? (
               <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">
                 Aucun achat en attente.
               </div>
             ) : (
-              pendingList.map((rd) => {
+              filteredPending.map((rd) => {
                 const dog = dogs.find((u) => u.id === rd.dog_id);
                 return (
                   <div
@@ -497,13 +557,13 @@
           {/* [DÉESSE] Historique des récompenses */}
           {renderHistory(
             'Historique des récompenses',
-            historyList.length,
+            filteredHistory.length,
             historyOpen && historyOpen.goddessRedemptions,
             () => toggleHistory && toggleHistory('goddessRedemptions'),
-            historyList.length === 0 ? (
+            filteredHistory.length === 0 ? (
               <p className="text-xs text-[#9e947f]">Aucun achat traité.</p>
             ) : (
-              historyList.map((rd) => {
+              filteredHistory.map((rd) => {
                 const dog = dogs.find((u) => u.id === rd.dog_id);
                 const isApproved = rd.status === 'approved' || rd.status === 'delivered';
                 return (
@@ -536,39 +596,93 @@
     // ==================== VUE CHIEN ====================
     const balance = (currentUser && currentUser.points) || 0;
 
+    // [PROGRESSION] Récompense la plus proche au-dessus du solde actuel
+    const nextGoalReward = useMemo(() => {
+      const above = rewardList
+        .filter((r) => Number(r.cost) > balance)
+        .sort((a, b) => Number(a.cost) - Number(b.cost));
+      return above[0] || null;
+    }, [rewardList, balance]);
+
+    const goalProgressPct = nextGoalReward
+      ? Math.max(0, Math.min(100, Math.round((balance / Number(nextGoalReward.cost)) * 100)))
+      : 100;
+    const goalMissing = nextGoalReward ? Math.max(0, Number(nextGoalReward.cost) - balance) : 0;
+
     return (
       <div className="space-y-6">
-        {/* [CHIEN] Solde disponible */}
-        <div className="p-5 rounded-3xl bg-gradient-to-r from-[#231b0b] to-[#111114] border border-[#d4af37]/45 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[#e7c86b]">Votre solde disponible</div>
-            <div className="text-3xl font-extrabold gold-text mt-0.5 tabular-nums">
-              {balance} pts
+        {/* [CHIEN] Solde disponible + barre de progression */}
+        <div className="p-5 rounded-3xl bg-gradient-to-r from-[#231b0b] to-[#111114] border border-[#d4af37]/45 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-xs text-[#e7c86b]">Votre solde disponible</div>
+              <div className="text-3xl font-extrabold gold-text mt-0.5 tabular-nums">
+                {balance} pts
+              </div>
             </div>
+            {AwardIcon ? <AwardIcon className="w-10 h-10 text-[#e7c86b]" /> : null}
           </div>
-          {AwardIcon ? <AwardIcon className="w-10 h-10 text-[#e7c86b]" /> : null}
+
+          {nextGoalReward ? (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-[11px] text-[#c7bea9]">
+                <span className="truncate pr-2">
+                  Plus que <strong className="text-[#e7c86b]">{goalMissing} pts</strong> pour{' '}
+                  <span className="text-[#f7f3e8] font-semibold">{nextGoalReward.title}</span>
+                </span>
+                <span className="tabular-nums text-[#9e947f] shrink-0">{goalProgressPct}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-[#070708] overflow-hidden border border-[#2c2518]">
+                <div
+                  className="h-full gold-btn transition-all duration-300"
+                  style={{ width: `${goalProgressPct}%` }}
+                />
+              </div>
+            </div>
+          ) : rewardList.length > 0 ? (
+            <div className="text-[11px] text-emerald-300 font-semibold">
+              Vous pouvez vous offrir toutes les récompenses du catalogue.
+            </div>
+          ) : null}
         </div>
 
         {/* [CHIEN] Boutique + achat (anti-doublon: busyBuyRewardId) */}
         <section className="space-y-3">
-          <h2 className="font-editorial font-bold text-xl">Boutique des récompenses</h2>
+          <div className="flex items-baseline justify-between gap-2 flex-wrap">
+            <h2 className="font-editorial font-bold text-xl">Boutique des récompenses</h2>
+            <span className="text-[11px] text-[#9e947f]">
+              En attente jusqu&apos;à validation de la Déesse
+            </span>
+          </div>
           {rewardList.map((r) => {
+            const cost = Number(r.cost) || 0;
+            const canAfford = balance >= cost;
+            const missing = Math.max(0, cost - balance);
             const isBuying = busyBuyRewardId === r.id;
             return (
               <div
                 key={r.id}
-                className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
+                className={`p-4 rounded-2xl bg-[#111114] border flex items-center justify-between gap-3 ${
+                  canAfford ? 'border-[#2c2518]' : 'border-[#241f18] opacity-85'
+                }`}
               >
-                <div>
-                  <div className="font-bold text-sm">{r.title}</div>
+                <div className="min-w-0">
+                  <div className="font-bold text-sm truncate">{r.title}</div>
                   <div className="text-xs text-[#9e947f] mt-0.5">{r.description}</div>
-                  <div className="text-xs text-[#e7c86b] font-bold mt-1 tabular-nums">
-                    {r.cost} pts
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    <span className="text-xs text-[#e7c86b] font-bold tabular-nums">
+                      {cost} pts
+                    </span>
+                    {!canAfford && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-950/60 border border-rose-800/40 text-rose-300 font-semibold tabular-nums">
+                        -{missing} pts
+                      </span>
+                    )}
                   </div>
                 </div>
                 <button
                   type="button"
-                  disabled={balance < r.cost || isBuying}
+                  disabled={!canAfford || isBuying}
                   onClick={async () => {
                     if (typeof handleBuyReward !== 'function' || isBuying) return;
                     setBusyBuyRewardId(r.id);
@@ -600,12 +714,14 @@
             pendingList.map((rd) => (
               <div
                 key={rd.id}
-                className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between text-xs"
+                className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between text-xs gap-2"
               >
-                <span>
+                <span className="truncate">
                   {rd.reward_title} ({rd.cost} pts)
                 </span>
-                <span className="text-[#e7c86b] font-semibold">En attente</span>
+                <span className="text-[#e7c86b] font-semibold shrink-0">
+                  En attente (validation Déesse)
+                </span>
               </div>
             ))
           )}
