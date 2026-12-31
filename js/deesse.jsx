@@ -1,4 +1,5 @@
 (function () {
+  // [REACT] Hooks locaux du composant Déesse (liens, wishlist, dates)
   const { useState, useEffect, useMemo, useRef } = window.React || React;
 
   const MONTHS_FR = [
@@ -16,6 +17,7 @@
     'déc.',
   ];
 
+  // [FORMATAGE] Date ISO (YYYY-MM-DD) -> "1er janv." / "14 mars"
   function formatShortDate(iso) {
     if (!iso || typeof iso !== 'string') return '';
     const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -27,6 +29,7 @@
     return `${dayLabel} ${monthLabel}`;
   }
 
+  // [SÉCURITÉ URL] Accepte uniquement http/https ou domaine sans schéma
   function getSafeHref(rawUrl, normalizeUrl) {
     const raw = String(rawUrl || '').trim();
     if (!raw) return null;
@@ -39,6 +42,7 @@
     return null;
   }
 
+  // [FORMATAGE] Affichage compact d'une URL dans les cartes
   function formatDisplayUrl(rawUrl) {
     const str = String(rawUrl || '').trim();
     if (!str) return '';
@@ -84,6 +88,7 @@
       loadAllData,
     } = props || {};
 
+    // [ÉTATS UI & ANTI-DOUBLON] Reset garantis via try / finally
     const [showLinkModal, setShowLinkModal] = useState(false);
     const [showWishModal, setShowWishModal] = useState(false);
     const [showDateModal, setShowDateModal] = useState(false);
@@ -91,6 +96,13 @@
     const [dateFilter, setDateFilter] = useState('all'); // all | upcoming | past
     const [currentUserId, setCurrentUserId] = useState(null);
     const [memberNamesById, setMemberNamesById] = useState({});
+
+    const [busyLinkSubmit, setBusyLinkSubmit] = useState(false); // Création lien paiement
+    const [busyDeleteLinkId, setBusyDeleteLinkId] = useState(null); // Suppression lien (par l.id)
+    const [busyWishSubmit, setBusyWishSubmit] = useState(false); // Création wishlist (fallback)
+    const [busyDateSubmit, setBusyDateSubmit] = useState(false); // Création date importante
+    const [busyDateId, setBusyDateId] = useState(null); // Récurrence / Suppression date (par d.id)
+
     const copyTimerRef = useRef(null);
 
     const sb = sbProp || window.sb;
@@ -98,6 +110,7 @@
     const wishItems = Array.isArray(wishlist) ? wishlist : [];
     const dates = Array.isArray(sortedDates) ? sortedDates : [];
 
+    // [PROFILS] Chargement de l'utilisateur courant et des noms de membres pour la wishlist
     useEffect(() => {
       let cancelled = false;
       if (!sb) return;
@@ -134,6 +147,7 @@
       };
     }, [sb]);
 
+    // [ACCESSIBILITÉ MODALES] Verrouille le scroll et ferme sur Echap
     useEffect(() => {
       const isModalOpen = showLinkModal || showWishModal || showDateModal;
       if (!isModalOpen) return;
@@ -143,6 +157,7 @@
 
       const onKeyDown = (e) => {
         if (e.key === 'Escape') {
+          if (busyLinkSubmit || busyWishSubmit || busyDateSubmit) return;
           setShowLinkModal(false);
           setShowWishModal(false);
           setShowDateModal(false);
@@ -153,7 +168,7 @@
         document.body.style.overflow = prevOverflow;
         window.removeEventListener('keydown', onKeyDown);
       };
-    }, [showLinkModal, showWishModal, showDateModal]);
+    }, [showLinkModal, showWishModal, showDateModal, busyLinkSubmit, busyWishSubmit, busyDateSubmit]);
 
     useEffect(() => {
       return () => {
@@ -242,6 +257,7 @@
 
     return (
       <div className="space-y-5">
+        {/* ==================== SOUS-ONGLETS ==================== */}
         <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#111114] border border-[#2c2518]">
           {subTabs.map((st) => {
             const isActive = goddessSubTab === st.id;
@@ -275,6 +291,7 @@
           })}
         </div>
 
+        {/* ==================== PAIEMENTS ==================== */}
         {goddessSubTab === 'payments' && (
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -306,6 +323,7 @@
                   const safeHref = getSafeHref(l.url, normalizeUrl);
                   const displayUrl = formatDisplayUrl(l.url);
                   const isCopied = copiedLinkId === l.id;
+                  const isDeleting = busyDeleteLinkId === l.id;
 
                   return (
                     <div
@@ -359,24 +377,36 @@
                         {isGoddess && (
                           <button
                             type="button"
+                            disabled={isDeleting}
                             onClick={async () => {
-                              if (!sb || typeof runSb !== 'function') return;
+                              if (!sb || typeof runSb !== 'function' || isDeleting) return;
                               if (
                                 typeof window !== 'undefined' &&
                                 !window.confirm(`Supprimer le lien « ${l.platform} » ?`)
                               ) {
                                 return;
                               }
-                              await runSb(
-                                sb.from('payment_links').delete().eq('id', l.id),
-                                'Lien supprimé.'
-                              );
-                              safeReload();
+                              setBusyDeleteLinkId(l.id);
+                              try {
+                                const ok = await runSb(
+                                  sb.from('payment_links').delete().eq('id', l.id),
+                                  'Lien supprimé.'
+                                );
+                                if (ok) safeReload();
+                              } finally {
+                                setBusyDeleteLinkId((prev) => (prev === l.id ? null : prev));
+                              }
                             }}
                             aria-label={`Supprimer le lien ${l.platform}`}
-                            className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400"
+                            className="p-2 rounded-xl text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
                           >
-                            {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
+                            {isDeleting ? (
+                              <span className="text-[10px]">…</span>
+                            ) : TrashIcon ? (
+                              <TrashIcon className="w-4 h-4" />
+                            ) : (
+                              'Suppr.'
+                            )}
                           </button>
                         )}
                       </div>
@@ -388,10 +418,11 @@
           </section>
         )}
 
+        {/* [MODALE LIEN] Anti-doublon: busyLinkSubmit */}
         {showLinkModal && isGoddess && (
           <div
             className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-            onClick={() => setShowLinkModal(false)}
+            onClick={() => !busyLinkSubmit && setShowLinkModal(false)}
           >
             <div
               role="dialog"
@@ -403,8 +434,9 @@
                 <h3 className="font-editorial font-bold text-xl">Ajouter un lien de paiement</h3>
                 <button
                   type="button"
+                  disabled={busyLinkSubmit}
                   onClick={() => setShowLinkModal(false)}
-                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
                 >
                   Fermer
                 </button>
@@ -413,34 +445,39 @@
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!sb) return;
+                  if (!sb || !goddessId || busyLinkSubmit) return;
                   const platform = String((newLink && newLink.platform) || '').trim();
                   const safeUrl = getSafeHref((newLink && newLink.url) || '', normalizeUrl);
                   if (!safeUrl) {
                     safeToast('URL invalide (utilisez https://...)');
                     return;
                   }
-                  const payload = {
-                    goddess_id: goddessId,
-                    platform,
-                    label: platform,
-                    url: safeUrl,
-                  };
-                  let { error } = await sb.from('payment_links').insert(payload);
-                  if (error && /column .*label/i.test(error.message || '')) {
-                    const { label, ...withoutLabel } = payload;
-                    error = (await sb.from('payment_links').insert(withoutLabel)).error;
+                  setBusyLinkSubmit(true);
+                  try {
+                    const payload = {
+                      goddess_id: goddessId,
+                      platform,
+                      label: platform,
+                      url: safeUrl,
+                    };
+                    let { error } = await sb.from('payment_links').insert(payload);
+                    if (error && /column .*label/i.test(error.message || '')) {
+                      const { label, ...withoutLabel } = payload;
+                      error = (await sb.from('payment_links').insert(withoutLabel)).error;
+                    }
+                    if (error) {
+                      safeToast('Erreur : ' + error.message);
+                      return;
+                    }
+                    safeToast('Lien ajouté !');
+                    if (typeof setNewLink === 'function') {
+                      setNewLink({ platform: '', url: '' });
+                    }
+                    setShowLinkModal(false);
+                    safeReload();
+                  } finally {
+                    setBusyLinkSubmit(false);
                   }
-                  if (error) {
-                    safeToast('Erreur : ' + error.message);
-                    return;
-                  }
-                  safeToast('Lien ajouté !');
-                  if (typeof setNewLink === 'function') {
-                    setNewLink({ platform: '', url: '' });
-                  }
-                  setShowLinkModal(false);
-                  safeReload();
                 }}
                 className="space-y-2.5"
               >
@@ -469,16 +506,18 @@
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
+                    disabled={busyLinkSubmit}
                     onClick={() => setShowLinkModal(false)}
-                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9] disabled:opacity-50"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                    disabled={busyLinkSubmit}
+                    className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                   >
-                    Ajouter ce lien
+                    {busyLinkSubmit ? 'En cours…' : 'Ajouter ce lien'}
                   </button>
                 </div>
               </form>
@@ -486,6 +525,7 @@
           </div>
         )}
 
+        {/* ==================== WISHLIST ==================== */}
         {goddessSubTab === 'wishlist' && (
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -531,10 +571,11 @@
           </section>
         )}
 
+        {/* [MODALE WISHLIST] Anti-doublon: busyWishSubmit */}
         {showWishModal && isGoddess && (
           <div
             className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-            onClick={() => setShowWishModal(false)}
+            onClick={() => !busyWishSubmit && setShowWishModal(false)}
           >
             <div
               role="dialog"
@@ -546,8 +587,9 @@
                 <h3 className="font-editorial font-bold text-xl">Ajouter à la wishlist</h3>
                 <button
                   type="button"
+                  disabled={busyWishSubmit}
                   onClick={() => setShowWishModal(false)}
-                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
                 >
                   Fermer
                 </button>
@@ -559,31 +601,36 @@
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    if (!sb) return;
+                    if (!sb || !goddessId || busyWishSubmit) return;
                     const title = String((newWish && newWish.title) || '').trim();
                     if (!title) return;
-                    const price = Number((newWish && newWish.price) || 0) || 0;
-                    const rawUrl = String((newWish && newWish.url) || '').trim();
-                    const safeUrl = rawUrl ? getSafeHref(rawUrl, normalizeUrl) : null;
-                    const priority = (newWish && newWish.priority) || 'normal';
-                    const payload = {
-                      goddess_id: goddessId,
-                      title,
-                      price,
-                      url: safeUrl || rawUrl || null,
-                      priority,
-                    };
-                    const { error } = await sb.from('wishlist_items').insert(payload);
-                    if (error) {
-                      safeToast('Erreur : ' + error.message);
-                      return;
+                    setBusyWishSubmit(true);
+                    try {
+                      const price = Number((newWish && newWish.price) || 0) || 0;
+                      const rawUrl = String((newWish && newWish.url) || '').trim();
+                      const safeUrl = rawUrl ? getSafeHref(rawUrl, normalizeUrl) : null;
+                      const priority = (newWish && newWish.priority) || 'normal';
+                      const payload = {
+                        goddess_id: goddessId,
+                        title,
+                        price,
+                        url: safeUrl || rawUrl || null,
+                        priority,
+                      };
+                      const { error } = await sb.from('wishlist_items').insert(payload);
+                      if (error) {
+                        safeToast('Erreur : ' + error.message);
+                        return;
+                      }
+                      safeToast('Souhait ajouté !');
+                      if (typeof setNewWish === 'function') {
+                        setNewWish({ title: '', price: '', url: '', priority: 'normal' });
+                      }
+                      setShowWishModal(false);
+                      safeReload();
+                    } finally {
+                      setBusyWishSubmit(false);
                     }
-                    safeToast('Souhait ajouté !');
-                    if (typeof setNewWish === 'function') {
-                      setNewWish({ title: '', price: '', url: '', priority: 'normal' });
-                    }
-                    setShowWishModal(false);
-                    safeReload();
                   }}
                   className="space-y-2.5"
                 >
@@ -640,16 +687,18 @@
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
+                      disabled={busyWishSubmit}
                       onClick={() => setShowWishModal(false)}
-                      className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                      className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9] disabled:opacity-50"
                     >
                       Annuler
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                      disabled={busyWishSubmit}
+                      className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                     >
-                      Ajouter à la wishlist
+                      {busyWishSubmit ? 'En cours…' : 'Ajouter à la wishlist'}
                     </button>
                   </div>
                 </form>
@@ -658,6 +707,7 @@
           </div>
         )}
 
+        {/* ==================== DATES IMPORTANTES ==================== */}
         {goddessSubTab === 'dates' && (
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -712,6 +762,7 @@
               <div className="space-y-2.5">
                 {visibleDates.map(({ item: d, info }) => {
                   const isNext = d.id === nextUpcomingDateId;
+                  const isDateBusy = busyDateId === d.id;
                   const badgeLabel =
                     info.days === 0
                       ? "Aujourd'hui !"
@@ -785,13 +836,21 @@
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <select
+                              disabled={isDateBusy}
                               value={d.recurrence || 'none'}
-                              onChange={(e) =>
-                                handleUpdateDateRecurrence &&
-                                handleUpdateDateRecurrence(d, e.target.value)
-                              }
+                              onChange={async (e) => {
+                                if (isDateBusy || typeof handleUpdateDateRecurrence !== 'function') {
+                                  return;
+                                }
+                                setBusyDateId(d.id);
+                                try {
+                                  await handleUpdateDateRecurrence(d, e.target.value);
+                                } finally {
+                                  setBusyDateId((prev) => (prev === d.id ? null : prev));
+                                }
+                              }}
                               aria-label={`Récurrence pour ${d.title}`}
-                              className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b]"
+                              className="bg-[#070708] border border-[#2c2518] rounded-lg px-2 py-1 text-[11px] text-[#e7c86b] disabled:opacity-50"
                               title="Modifier la récurrence"
                             >
                               <option value="none">Ponct.</option>
@@ -800,24 +859,36 @@
                             </select>
                             <button
                               type="button"
+                              disabled={isDateBusy}
                               onClick={async () => {
-                                if (!sb || typeof runSb !== 'function') return;
+                                if (!sb || typeof runSb !== 'function' || isDateBusy) return;
                                 if (
                                   typeof window !== 'undefined' &&
                                   !window.confirm(`Supprimer la date « ${d.title} » ?`)
                                 ) {
                                   return;
                                 }
-                                await runSb(
-                                  sb.from('important_dates').delete().eq('id', d.id),
-                                  'Date supprimée.'
-                                );
-                                safeReload();
+                                setBusyDateId(d.id);
+                                try {
+                                  const ok = await runSb(
+                                    sb.from('important_dates').delete().eq('id', d.id),
+                                    'Date supprimée.'
+                                  );
+                                  if (ok) safeReload();
+                                } finally {
+                                  setBusyDateId((prev) => (prev === d.id ? null : prev));
+                                }
                               }}
                               aria-label={`Supprimer la date ${d.title}`}
-                              className="p-2 text-[#9e947f] hover:text-rose-400"
+                              className="p-2 text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
                             >
-                              {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
+                              {isDateBusy ? (
+                                <span className="text-[10px]">…</span>
+                              ) : TrashIcon ? (
+                                <TrashIcon className="w-4 h-4" />
+                              ) : (
+                                'Suppr.'
+                              )}
                             </button>
                           </div>
                         </div>
@@ -830,10 +901,11 @@
           </section>
         )}
 
+        {/* [MODALE DATE] Anti-doublon: busyDateSubmit */}
         {showDateModal && isGoddess && (
           <div
             className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-            onClick={() => setShowDateModal(false)}
+            onClick={() => !busyDateSubmit && setShowDateModal(false)}
           >
             <div
               role="dialog"
@@ -845,8 +917,9 @@
                 <h3 className="font-editorial font-bold text-xl">Ajouter une date importante</h3>
                 <button
                   type="button"
+                  disabled={busyDateSubmit}
                   onClick={() => setShowDateModal(false)}
-                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
                 >
                   Fermer
                 </button>
@@ -854,12 +927,18 @@
 
               <form
                 onSubmit={async (e) => {
-                  if (typeof handleCreateImportantDate === 'function') {
-                    const res = await handleCreateImportantDate(e);
-                    if (res !== false) setShowDateModal(false);
-                  } else {
-                    e.preventDefault();
-                    setShowDateModal(false);
+                  e.preventDefault();
+                  if (busyDateSubmit) return;
+                  setBusyDateSubmit(true);
+                  try {
+                    if (typeof handleCreateImportantDate === 'function') {
+                      const res = await handleCreateImportantDate(e);
+                      if (res !== false) setShowDateModal(false);
+                    } else {
+                      setShowDateModal(false);
+                    }
+                  } finally {
+                    setBusyDateSubmit(false);
                   }
                 }}
                 className="space-y-2.5"
@@ -915,16 +994,18 @@
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
+                    disabled={busyDateSubmit}
                     onClick={() => setShowDateModal(false)}
-                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9] disabled:opacity-50"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                    disabled={busyDateSubmit}
+                    className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                   >
-                    Ajouter la date
+                    {busyDateSubmit ? 'En cours…' : 'Ajouter la date'}
                   </button>
                 </div>
               </form>
