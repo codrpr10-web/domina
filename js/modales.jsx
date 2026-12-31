@@ -1,4 +1,5 @@
 (function () {
+  // [MODALES PRINCIPALES] Regroupe reçu, lightbox, retrait chien, sanctions et notifications
   function AppModals(props) {
     const {
       isGoddess,
@@ -20,6 +21,7 @@
       penaltyImpact,
       punishmentPresets,
       executePenaltyChoice,
+      penaltyBusy = false, // [ANTI-DOUBLON] Verrou passé depuis App() pendant executePenaltyChoice
       notifOpen,
       setNotifOpen,
       activeNotifications,
@@ -42,6 +44,7 @@
 
     return (
       <>
+        {/* [MODALE REÇU CHIEN] */}
         {journalModalOpen && !isGoddess && (
           <div
             onClick={() => setJournalModalOpen(false)}
@@ -64,7 +67,7 @@
                 </button>
               </div>
               <pre className="text-[11px] whitespace-pre-wrap bg-[#070708] border border-[#2c2518] rounded-2xl p-3.5 text-[#e8e1d1] max-h-[60dvh] overflow-y-auto">
-                {buildDogReceiptText()}
+                {typeof buildDogReceiptText === 'function' ? buildDogReceiptText() : ''}
               </pre>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -86,6 +89,7 @@
           </div>
         )}
 
+        {/* [LIGHTBOX PREUVE PHOTO] */}
         {lightboxUrl && (
           <div
             onClick={() => setLightboxUrl(null)}
@@ -111,6 +115,7 @@
           </div>
         )}
 
+        {/* [MODALE DISSOCIATION CHIEN] */}
         {dogToRemove && (
           <div
             onClick={closeRemoveDogModal}
@@ -161,6 +166,7 @@
           </div>
         )}
 
+        {/* [MODALE SANCTION] Anti-doublon via penaltyBusy */}
         {penaltyModal && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
             <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-[#111114] border-t sm:border border-[#d4af37]/50 p-5 space-y-3.5 shadow-2xl ios-safe-bottom">
@@ -186,32 +192,40 @@
                   </span>
                   {!penaltyImpact.isRandom && (
                     <span className="text-[#c7bea9] shrink-0">
-                      • {penaltyImpact.remainingPendingDays} j pending restant(s)
+                      - {penaltyImpact.remainingPendingDays} j pending restant(s)
                     </span>
                   )}
+                </div>
+              )}
+              {penaltyBusy && (
+                <div className="text-xs text-[#e7c86b] bg-[#1f190c] border border-[#d4af37]/40 rounded-xl px-3 py-2">
+                  Enregistrement de la sanction en cours…
                 </div>
               )}
               <div className="grid grid-cols-1 gap-2 pt-1">
                 <button
                   type="button"
+                  disabled={penaltyBusy}
                   onClick={() => executePenaltyChoice('wheel')}
-                  className="w-full py-3 rounded-xl gold-btn text-xs font-extrabold"
+                  className="w-full py-3 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                 >
-                  Tourner la roue
+                  {penaltyBusy ? 'En cours…' : 'Tourner la roue'}
                 </button>
                 <button
                   type="button"
+                  disabled={penaltyBusy}
                   onClick={() => setPenaltyModal((p) => ({ ...p, showPresetInput: true }))}
-                  className="w-full py-3 rounded-xl bg-[#1b160c] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold"
+                  className="w-full py-3 rounded-xl bg-[#1b160c] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold disabled:opacity-50"
                 >
                   Punition prédéfinie
                 </button>
                 <button
                   type="button"
+                  disabled={penaltyBusy}
                   onClick={() => executePenaltyChoice('none')}
-                  className="w-full py-3 rounded-xl bg-[#18181d] border border-[#2c2518] text-[#c7bea9] text-xs font-bold"
+                  className="w-full py-3 rounded-xl bg-[#18181d] border border-[#2c2518] text-[#c7bea9] text-xs font-bold disabled:opacity-50"
                 >
-                  Ne rien faire
+                  {penaltyBusy ? 'En cours…' : 'Ne rien faire'}
                 </button>
               </div>
               {penaltyModal.showPresetInput && (
@@ -226,8 +240,9 @@
                           <button
                             key={pr.id}
                             type="button"
+                            disabled={penaltyBusy}
                             onClick={() => executePenaltyChoice('preset', pr.label)}
-                            className="px-3 py-1.5 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#f3e1a6] text-xs font-bold hover:bg-[#2b220f] transition"
+                            className="px-3 py-1.5 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#f3e1a6] text-xs font-bold hover:bg-[#2b220f] transition disabled:opacity-50"
                           >
                             {pr.label}
                           </button>
@@ -238,24 +253,27 @@
                   <input
                     type="text"
                     autoFocus
+                    disabled={penaltyBusy}
                     placeholder="Ou saisie libre (ex: Tribut 20€)..."
                     value={penaltyModal.presetText}
                     onChange={(e) => setPenaltyModal((p) => ({ ...p, presetText: e.target.value }))}
-                    className="w-full bg-[#070708] border border-[#3d321c] rounded-xl px-3.5 py-2.5 text-sm"
+                    className="w-full bg-[#070708] border border-[#3d321c] rounded-xl px-3.5 py-2.5 text-sm disabled:opacity-50"
                   />
                   <button
                     type="button"
+                    disabled={penaltyBusy}
                     onClick={() => executePenaltyChoice('preset', penaltyModal.presetText)}
-                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                   >
-                    Valider la punition prédéfinie
+                    {penaltyBusy ? 'En cours…' : 'Valider la punition prédéfinie'}
                   </button>
                 </div>
               )}
               <button
                 type="button"
+                disabled={penaltyBusy}
                 onClick={() => setPenaltyModal(null)}
-                className="w-full py-2 rounded-xl text-xs text-[#9e947f]"
+                className="w-full py-2 rounded-xl text-xs text-[#9e947f] disabled:opacity-50"
               >
                 Annuler
               </button>
@@ -263,6 +281,7 @@
           </div>
         )}
 
+        {/* [POPOVER NOTIFICATIONS] */}
         {notifOpen && (
           <div
             onClick={() => setNotifOpen(false)}
@@ -338,6 +357,7 @@
           </div>
         )}
 
+        {/* [MODALE PRÉFÉRENCES NOTIFICATIONS] */}
         {notifSettingsOpen && (
           <div
             onClick={() => setNotifSettingsOpen(false)}
