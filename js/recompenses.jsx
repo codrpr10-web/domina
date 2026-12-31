@@ -32,6 +32,7 @@
     const rewardList = Array.isArray(rewards) ? rewards : [];
     const pendingList = Array.isArray(pendingRedemptions) ? pendingRedemptions : [];
     const historyList = Array.isArray(historyRedemptions) ? historyRedemptions : [];
+    const [busyRedemptionId, setBusyRedemptionId] = useState(null);
 
     const safeNotify = async (targetUserId, message, category, tag) => {
       if (typeof notify !== 'function') return;
@@ -271,30 +272,36 @@
                       </div>
                     </div>
                     <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!sb || typeof runSb !== 'function') return;
-                          const ok = await runSb(
-                            sb
-                              .from('reward_redemptions')
-                              .update({ status: 'approved' })
-                              .eq('id', rd.id),
-                            'Validée !'
-                          );
-                          if (!ok) return;
-                          safeNotify(
-                            rd.dog_id,
-                            `Récompense "${rd.reward_title}" validée !`,
-                            'reward',
-                            `rew-app-${rd.id}`
-                          );
-                          safeReload();
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
-                      >
-                        Valider
-                      </button>
+                     <button
+        type="button"
+        disabled={busyRedemptionId === rd.id}
+        onClick={async () => {
+          if (!sb || typeof runSb !== 'function' || busyRedemptionId === rd.id) return;
+          setBusyRedemptionId(rd.id);
+          try {
+            const ok = await runSb(
+              sb
+                .from('reward_redemptions')
+                .update({ status: 'approved' })
+                .eq('id', rd.id),
+              'Validée !'
+            );
+            if (!ok) return;
+            safeNotify(
+              rd.dog_id,
+              `Récompense "${rd.reward_title}" validée !`,
+              'reward',
+              `rew-val-${rd.id}`
+            );
+            if (typeof loadAllData === 'function') await loadAllData(false);
+          } finally {
+            setBusyRedemptionId((prev) => (prev === rd.id ? null : prev));
+          }
+        }}
+        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
+      >
+        {busyRedemptionId === rd.id ? 'En cours…' : 'Valider'}
+      </button>
                     </div>
                   </div>
                 );
