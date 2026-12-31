@@ -123,6 +123,7 @@
     const [showPaymentModal, setShowPaymentModal] = useState(false);
     const [showAllMonths, setShowAllMonths] = useState(false);
     const [historyStatusFilter, setHistoryStatusFilter] = useState('all'); // all | validated | rejected
+    const [busyPaymentId, setBusyPaymentId] = useState(null);
 
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
@@ -901,52 +902,64 @@
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isGoddess ? (
                       <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!sb || typeof runSb !== 'function') return;
-                            const ok = await runSb(
-                              sb.from('payments').update({ status: 'validated' }).eq('id', p.id),
-                              'Validé !'
-                            );
-                            if (!ok) return;
-                            if (p.dog_id) {
-                              safeNotify(
-                                p.dog_id,
-                                `Paiement de ${formatEur(p.amount)} validé !`,
-                                'payment',
-                                `pay-val-${p.id}`
-                              );
-                            }
-                            safeReload();
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
-                        >
-                          Valider
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!sb || typeof runSb !== 'function') return;
-                            const ok = await runSb(
-                              sb.from('payments').update({ status: 'rejected' }).eq('id', p.id),
-                              'Refusé.'
-                            );
-                            if (!ok) return;
-                            if (p.dog_id) {
-                              safeNotify(
-                                p.dog_id,
-                                `Paiement de ${formatEur(p.amount)} refusé.`,
-                                'payment',
-                                `pay-rej-${p.id}`
-                              );
-                            }
-                            safeReload();
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
-                        >
-                          Refuser
-                        </button>
+                       <button
+              type="button"
+              disabled={busyPaymentId === p.id}
+              onClick={async () => {
+                if (!sb || typeof runSb !== 'function' || busyPaymentId === p.id) return;
+                setBusyPaymentId(p.id);
+                try {
+                  const ok = await runSb(
+                    sb.from('payments').update({ status: 'validated' }).eq('id', p.id),
+                    'Validé !'
+                  );
+                  if (!ok) return;
+                  if (p.dog_id) {
+                    safeNotify(
+                      p.dog_id,
+                      `Paiement de ${formatEur(p.amount)} validé !`,
+                      'payment',
+                      `pay-val-${p.id}`
+                    );
+                  }
+                  if (typeof safeReload === 'function') safeReload();
+                } finally {
+                  setBusyPaymentId((prev) => (prev === p.id ? null : prev));
+                }
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
+            >
+              {busyPaymentId === p.id ? 'En cours…' : 'Valider'}
+            </button>
+                       <button
+  type="button"
+  disabled={busyPaymentId === p.id}
+  onClick={async () => {
+    if (!sb || typeof runSb !== 'function' || busyPaymentId === p.id) return;
+    setBusyPaymentId(p.id);
+    try {
+      const ok = await runSb(
+        sb.from('payments').update({ status: 'rejected' }).eq('id', p.id),
+        'Refusé.'
+      );
+      if (!ok) return;
+      if (p.dog_id) {
+        safeNotify(
+          p.dog_id,
+          `Paiement de ${formatEur(p.amount)} refusé.`,
+          'payment',
+          `pay-rej-${p.id}`
+        );
+      }
+      if (typeof safeReload === 'function') safeReload();
+    } finally {
+      setBusyPaymentId((prev) => (prev === p.id ? null : prev));
+    }
+  }}
+  className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
+>
+  {busyPaymentId === p.id ? 'En cours…' : 'Refuser'}
+</button>
                       </>
                     ) : (
                       <span className="text-xs font-bold text-[#e7c86b]">En attente</span>
