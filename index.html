@@ -829,19 +829,19 @@
         }
         setBusyRandomActionId(inst.id);
         try {
-            const oldProof = inst.proof_url;
-            const nextProofUrl = decision === 'validated' ? null : inst.proof_url;
-            const ok = await runSb(
+          const oldProof = inst.proof_url;
+          const nextProofUrl = decision === 'validated' ? null : inst.proof_url;
+          const ok = await runSb(
             sb.from('random_task_instances').update({ status: decision, proof_url: nextProofUrl }).eq('id', inst.id),
             'Ordre surprise validé !'
           );
           if (!ok) return;
-            if (decision === 'validated' && oldProof) {
-  await removeProofIfUnused(sb, oldProof, inst.id, 'random', taskInstances, randomTaskInstances);
-}
-setRandomTaskInstances((prev) =>
-  prev.map((r) => (r.id === inst.id ? { ...r, status: decision, proof_url: nextProofUrl } : r))
-);
+          if (decision === 'validated' && oldProof) {
+            await removeProofIfUnused(sb, oldProof, inst.id, 'random', taskInstances, randomTaskInstances);
+          }
+          setRandomTaskInstances((prev) =>
+            prev.map((r) => (r.id === inst.id ? { ...r, status: decision, proof_url: nextProofUrl } : r))
+          );
           if (decision === 'validated' && Number(inst.points_reward) > 0) {
             const dog = myDogs.find((d) => d.id === inst.dog_id);
             if (dog) {
@@ -2506,26 +2506,26 @@ setRandomTaskInstances((prev) =>
             ? (kind === 'reject' ? 'refused' : 'expired')
             : (kind === 'reject' ? 'rejected' : 'missed');
 
-         const updateTableStatus = async () => {
-      if (isRandom) {
-        const oldProof = inst.proof_url;
-        const ok = await runSb(
-          sb.from('random_task_instances').update({ status: nextStatus, proof_url: null }).eq('id', inst.id)
-        );
-        if (ok && oldProof) {
-          await removeProofIfUnused(sb, oldProof, inst.id, 'random', taskInstances, randomTaskInstances);
-        }
-        return ok;
-      }
-      const oldProof = inst.proof_path;
-      const ok = await runSb(
-        sb.from('task_instances').update({ status: nextStatus, is_overdue: false, proof_path: null }).eq('id', inst.id)
-      );
-      if (ok && oldProof) {
-        await removeProofIfUnused(sb, oldProof, inst.id, 'task', taskInstances, randomTaskInstances);
-      }
-      return ok;
-    };
+          const updateTableStatus = async () => {
+            if (isRandom) {
+              const oldProof = inst.proof_url;
+              const ok = await runSb(
+                sb.from('random_task_instances').update({ status: nextStatus, proof_url: null }).eq('id', inst.id)
+              );
+              if (ok && oldProof) {
+                await removeProofIfUnused(sb, oldProof, inst.id, 'random', taskInstances, randomTaskInstances);
+              }
+              return ok;
+            }
+            const oldProof = inst.proof_path;
+            const ok = await runSb(
+              sb.from('task_instances').update({ status: nextStatus, is_overdue: false, proof_path: null }).eq('id', inst.id)
+            );
+            if (ok && oldProof) {
+              await removeProofIfUnused(sb, oldProof, inst.id, 'task', taskInstances, randomTaskInstances);
+            }
+            return ok;
+          };
 
           if (choice === 'none') {
             const ok = await updateTableStatus();
@@ -2608,24 +2608,24 @@ setRandomTaskInstances((prev) =>
         }
       };
 
-        const isProofUsedElsewhere = (proofPath, excludeId, kind, allTasks, allRandom) => {
-  if (!proofPath) return false;
-  const inTasks = (allTasks || []).some(
-    (t) => !(kind === 'task' && t.id === excludeId) && t.proof_path === proofPath
-  );
-  if (inTasks) return true;
-  const inRandom = (allRandom || []).some(
-    (r) => !(kind === 'random' && r.id === excludeId) && r.proof_url === proofPath
-  );
-  return inRandom;
-};
+      const isProofUsedElsewhere = (proofPath, excludeId, kind, allTasks, allRandom) => {
+        if (!proofPath) return false;
+        const inTasks = (allTasks || []).some(
+          (t) => !(kind === 'task' && t.id === excludeId) && t.proof_path === proofPath
+        );
+        if (inTasks) return true;
+        const inRandom = (allRandom || []).some(
+          (r) => !(kind === 'random' && r.id === excludeId) && r.proof_url === proofPath
+        );
+        return inRandom;
+      };
 
-const removeProofIfUnused = async (sbClient, proofPath, excludeId, kind, allTasks, allRandom) => {
-  if (!sbClient || !proofPath || String(proofPath).startsWith('http')) return;
-  if (isProofUsedElsewhere(proofPath, excludeId, kind, allTasks, allRandom)) return;
-  await sbClient.storage.from('proofs').remove([proofPath]).catch(() => {});
-};
-        
+      const removeProofIfUnused = async (sbClient, proofPath, excludeId, kind, allTasks, allRandom) => {
+        if (!sbClient || !proofPath || String(proofPath).startsWith('http')) return;
+        if (isProofUsedElsewhere(proofPath, excludeId, kind, allTasks, allRandom)) return;
+        await sbClient.storage.from('proofs').remove([proofPath]).catch(() => {});
+      };
+
       const handleValidateTaskProof = async (inst) => {
         setTaskErrorMap((p) => ({ ...p, [inst.id]: '' }));
         setTaskBusyMap((p) => ({ ...p, [inst.id]: 'validating' }));
@@ -2647,8 +2647,8 @@ const removeProofIfUnused = async (sbClient, proofPath, excludeId, kind, allTask
             return;
           }
           if (!data?.already_done && inst.proof_path) {
-  await removeProofIfUnused(sb, inst.proof_path, inst.id, 'task', taskInstances, randomTaskInstances);
-}
+            await removeProofIfUnused(sb, inst.proof_path, inst.id, 'task', taskInstances, randomTaskInstances);
+          }
           setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, status: 'validated', proof_path: null, signedUrl: null } : t)));
           if (data?.already_done) {
             showToast('Preuve déjà validée.');
@@ -2799,11 +2799,10 @@ const removeProofIfUnused = async (sbClient, proofPath, excludeId, kind, allTask
                   <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
                   <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
                   <div className="flex flex-col sm:grid sm:grid-cols-2 gap-2">
-                    <label htmlFor={camId} className={`min-h-[42px] py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4 shrink-0" />Appareil photo</label>
-                    <label htmlFor={galId} className={`min-h-[42px] py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4 shrink-0" />Galerie photo</label>
+                    <label htmlFor={camId} className={`min-h-[42px] py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4 shrink-0" /><span>Appareil photo</span></label>
+                    <label htmlFor={galId} className={`min-h-[42px] py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4 shrink-0" /><span>Galerie photo</span></label>
                   </div>
                 </div>
-              )
               )
             )}
             {pastDue && <div className="text-xs text-rose-200 bg-rose-950/50 rounded-xl px-3 py-2">Heure dépassée — remplissage impossible pour aujourd’hui.</div>}
