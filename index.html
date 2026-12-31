@@ -2795,12 +2795,12 @@ const removeProofIfUnused = async (sbClient, proofPath, excludeId, kind, allTask
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <label htmlFor={camId} className={`py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4" />Appareil photo</label>
-                  <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="sr-only" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
-                  <label htmlFor={galId} className={`py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4" />Galerie photo</label>
-                  <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="sr-only" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
-                </div>
+                <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
+<input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
+<div className="flex flex-col sm:grid sm:grid-cols-2 gap-2">
+  <label htmlFor={camId} className={`min-h-[42px] py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4 shrink-0" />Appareil photo</label>
+  <label htmlFor={galId} className={`min-h-[42px] py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4 shrink-0" />Galerie photo</label>
+</div>
               )
             )}
             {pastDue && <div className="text-xs text-rose-200 bg-rose-950/50 rounded-xl px-3 py-2">Heure dépassée — remplissage impossible pour aujourd’hui.</div>}
