@@ -829,11 +829,19 @@
         }
         setBusyRandomActionId(inst.id);
         try {
-          const ok = await runSb(
-            sb.from('random_task_instances').update({ status: decision }).eq('id', inst.id),
+            const oldProof = inst.proof_url;
+            const nextProofUrl = decision === 'validated' ? null : inst.proof_url;
+            const ok = await runSb(
+            sb.from('random_task_instances').update({ status: decision, proof_url: nextProofUrl }).eq('id', inst.id),
             'Ordre surprise validé !'
           );
           if (!ok) return;
+            if (decision === 'validated' && oldProof) {
+  await removeProofIfUnused(sb, oldProof, inst.id, 'random', taskInstances, randomTaskInstances);
+}
+setRandomTaskInstances((prev) =>
+  prev.map((r) => (r.id === inst.id ? { ...r, status: decision, proof_url: nextProofUrl } : r))
+);
           if (decision === 'validated' && Number(inst.points_reward) > 0) {
             const dog = myDogs.find((d) => d.id === inst.dog_id);
             if (dog) {
