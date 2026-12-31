@@ -230,7 +230,7 @@
             </form>
           </section>
 
-          {/* [GODDESS] Catalogue + suppression (anti-doublon: busyDeleteRewardId) */}
+          {/* [GODDESS] Catalogue + suppression avec confirmation (anti-doublon: busyDeleteRewardId) */}
           <section className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
               Catalogue ({rewardList.length})
@@ -256,10 +256,19 @@
                     disabled={isDeleting}
                     onClick={async () => {
                       if (!sb || typeof runSb !== 'function' || isDeleting) return;
+                      // Confirmation explicite avant suppression
+                      const confirmed = window.confirm(
+                        `Supprimer la récompense "${r.title}" (${r.cost} pts) du catalogue ?`
+                      );
+                      if (!confirmed) return;
+
                       setBusyDeleteRewardId(r.id);
                       try {
-                        await runSb(sb.from('rewards').delete().eq('id', r.id));
-                        safeReload();
+                        const ok = await runSb(
+                          sb.from('rewards').delete().eq('id', r.id),
+                          'Récompense supprimée.'
+                        );
+                        if (ok) safeReload();
                       } finally {
                         setBusyDeleteRewardId((prev) => (prev === r.id ? null : prev));
                       }
