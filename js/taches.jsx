@@ -492,25 +492,25 @@
         : AlertCircleIcon;
 
       return (
-        <div key={inst.id ?? `${inst.template_id}-${inst.date_label}`} className="space-y-1.5">
-          <div className="flex items-center justify-between px-1 text-[11px]">
-            <span className="text-[#9e947f] tabular-nums">{inst.date_label || ''}</span>
-            <span
-              className={`px-2 py-0.5 rounded-full font-bold border inline-flex items-center gap-1 ${
-                state.isValidated
-                  ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
-                  : state.isRejected || state.isPastDay || state.isOverdue
-                  ? 'bg-rose-950/70 border-rose-800/50 text-rose-300'
-                  : state.isPendingValidation
-                  ? 'bg-amber-950/70 border-amber-700/50 text-amber-300'
-                  : 'bg-[#1f190c] border-[#d4af37]/40 text-[#e7c86b]'
-              }`}
-            >
-              {StatusIcon && <StatusIcon className="w-3 h-3 shrink-0" />}
-              <span>{state.statusLabel}</span>
-            </span>
-          </div>
-          <div className={!isHistory && !state.canSubmit ? 'pointer-events-none opacity-90' : undefined}>
+        <div
+          key={inst.id ?? `${inst.template_id}-${inst.date_label}`}
+          className={`relative ${!isHistory && !state.canSubmit ? 'pointer-events-none opacity-90' : ''}`}
+        >
+          <span
+            className={`pointer-events-none absolute top-3 right-3 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+              state.isValidated
+                ? 'bg-emerald-950/90 border-emerald-700/60 text-emerald-300'
+                : state.isRejected || state.isPastDay || state.isOverdue
+                ? 'bg-rose-950/90 border-rose-800/60 text-rose-300'
+                : state.isPendingValidation
+                ? 'bg-amber-950/90 border-amber-700/60 text-amber-300'
+                : 'bg-[#1f190c]/95 border-[#d4af37]/50 text-[#e7c86b]'
+            }`}
+          >
+            {StatusIcon && <StatusIcon className="w-3 h-3 shrink-0" />}
+            <span>{state.statusLabel}</span>
+          </span>
+          <div className="pr-24">
             {card}
           </div>
         </div>
