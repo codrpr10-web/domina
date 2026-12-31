@@ -131,11 +131,7 @@
               onClick={() => setShowAddRewardModal(true)}
               className="py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
             >
-              {PlusIcon ? (
-                <PlusIcon className="w-4 h-4 shrink-0" />
-              ) : AwardIcon ? (
-                <AwardIcon className="w-4 h-4 shrink-0" />
-              ) : null}
+              {AwardIcon ? <AwardIcon className="w-4 h-4 shrink-0" /> : null}
               <span className="truncate">Ajouter récompense</span>
             </button>
           </section>
