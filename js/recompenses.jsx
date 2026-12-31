@@ -1,4 +1,6 @@
 (function () {
+  const { useState } = window.React || {};
+
   function RewardsSection(props) {
     const {
       isGoddess,
@@ -38,6 +40,7 @@
     const [busyAddReward, setBusyAddReward] = useState(false); // Ajout boutique
     const [busyDeleteRewardId, setBusyDeleteRewardId] = useState(null); // Suppression catalogue (par r.id)
     const [busyBuyRewardId, setBusyBuyRewardId] = useState(null); // Achat cote chien (par r.id)
+    const [busyDeductPoints, setBusyDeductPoints] = useState(false); // Retrait de points
 
     const safeNotify = async (targetUserId, message, category, tag) => {
       if (typeof notify !== 'function') return;
@@ -46,10 +49,6 @@
       } catch (e) {
         console.warn('NOTIFY_REW_ERR:', e);
       }
-    };
-
-    const safeToast = (msg) => {
-      if (typeof showToast === 'function') showToast(msg);
     };
 
     const safeReload = () => {
@@ -89,21 +88,25 @@
     if (isGoddess) {
       return (
         <div className="space-y-6">
-          {/* [GODDESS] Retirer des points */}
+          {/* [GODDESS] Retirer des points (anti-doublon: busyDeductPoints) */}
           <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
             {renderHeader(MinusCircleIcon, 'text-[#e5c158]', 'Retirer des points')}
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                if (typeof handleDeductPoints === 'function') {
-                  handleDeductPoints(
+                if (typeof handleDeductPoints !== 'function' || busyDeductPoints) return;
+                setBusyDeductPoints(true);
+                try {
+                  await handleDeductPoints(
                     effectivePointsDogId,
                     pointsAdjust && pointsAdjust.amount,
                     pointsAdjust && pointsAdjust.reason
                   );
-                }
-                if (typeof setPointsAdjust === 'function') {
-                  setPointsAdjust((p) => ({ ...(p || {}), amount: '', reason: '' }));
+                  if (typeof setPointsAdjust === 'function') {
+                    setPointsAdjust((p) => ({ ...(p || {}), amount: '', reason: '' }));
+                  }
+                } finally {
+                  setBusyDeductPoints(false);
                 }
               }}
               className="space-y-3"
@@ -148,9 +151,10 @@
               />
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl bg-rose-950/80 border border-rose-800/60 text-rose-200 text-xs font-extrabold"
+                disabled={busyDeductPoints}
+                className="w-full py-2.5 rounded-xl bg-rose-950/80 border border-rose-800/60 text-rose-200 text-xs font-extrabold disabled:opacity-50"
               >
-                Retirer les points
+                {busyDeductPoints ? 'En cours…' : 'Retirer les points'}
               </button>
             </form>
           </section>
@@ -256,7 +260,6 @@
                     disabled={isDeleting}
                     onClick={async () => {
                       if (!sb || typeof runSb !== 'function' || isDeleting) return;
-                      // Confirmation explicite avant suppression
                       const confirmed = window.confirm(
                         `Supprimer la récompense "${r.title}" (${r.cost} pts) du catalogue ?`
                       );
@@ -286,7 +289,7 @@
             })}
           </section>
 
-          {/* [GODDESS] Achats a valider (anti-doublon: busyRedemptionId, pas de bouton Refuser) */}
+          {/* [GODDESS] Achats a valider (anti-doublon: busyRedemptionId) */}
           <section className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">
               Achats à valider ({pendingList.length})
@@ -358,6 +361,7 @@
             ) : (
               historyList.map((rd) => {
                 const dog = dogs.find((u) => u.id === rd.dog_id);
+                const isApproved = rd.status === 'approved' || rd.status === 'delivered';
                 return (
                   <div
                     key={rd.id}
@@ -371,10 +375,10 @@
                     </div>
                     <span
                       className={`text-xs font-bold ${
-                        rd.status === 'approved' ? 'text-emerald-400' : 'text-rose-400'
+                        isApproved ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
-                      {rd.status === 'approved' ? 'Validée' : 'Refusée'}
+                      {isApproved ? 'Validée' : 'Refusée'}
                     </span>
                   </div>
                 );
@@ -472,25 +476,28 @@
           historyList.length === 0 ? (
             <p className="text-xs text-[#9e947f]">Aucun achat passé.</p>
           ) : (
-            historyList.map((rd) => (
-              <div
-                key={rd.id}
-                className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between text-xs"
-              >
-                <span>
-                  {rd.reward_title} ({rd.cost} pts) • {rd.date_label}
-                </span>
-                <span
-                  className={
-                    rd.status === 'approved'
-                      ? 'text-emerald-400 font-semibold'
-                      : 'text-rose-400 font-semibold'
-                  }
+            historyList.map((rd) => {
+              const isApproved = rd.status === 'approved' || rd.status === 'delivered';
+              return (
+                <div
+                  key={rd.id}
+                  className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] flex items-center justify-between text-xs"
                 >
-                  {rd.status === 'approved' ? 'Validée' : 'Refusée & remboursée'}
-                </span>
-              </div>
-            ))
+                  <span>
+                    {rd.reward_title} ({rd.cost} pts) • {rd.date_label}
+                  </span>
+                  <span
+                    className={
+                      isApproved
+                        ? 'text-emerald-400 font-semibold'
+                        : 'text-rose-400 font-semibold'
+                    }
+                  >
+                    {isApproved ? 'Validée' : 'Refusée & remboursée'}
+                  </span>
+                </div>
+              );
+            })
           )
         )}
       </div>
