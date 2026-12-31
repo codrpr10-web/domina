@@ -1,6 +1,8 @@
 (function () {
+  // [REACT] Hooks locaux du composant comptabilité / tributs
   const { useState, useEffect, useMemo } = window.React || React;
 
+  // [CONSTANTES] Libellés courts des mois pour l'affichage FR
   const MONTHS_FR = [
     'janv.',
     'févr.',
@@ -16,6 +18,7 @@
     'déc.',
   ];
 
+  // [FORMATAGE] Montant en euros (sans décimales inutiles si entier)
   function formatEur(value) {
     const num = Number(value) || 0;
     const hasDecimals = Math.abs(num % 1) > 0.001;
@@ -25,6 +28,7 @@
     })} €`;
   }
 
+  // [FORMATAGE] Date ISO (YYYY-MM-DD) -> "1er janv." / "14 mars"
   function formatShortDate(iso) {
     if (!iso || typeof iso !== 'string') return '';
     const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -36,6 +40,7 @@
     return `${dayLabel} ${monthLabel}`;
   }
 
+  // [FORMATAGE] Résumé textuel d'une plage de dates pour l'export CSV
   function formatDateRangeLabel(fromDate, toDate) {
     const fromLabel = formatShortDate(fromDate);
     const toLabel = formatShortDate(toDate);
@@ -45,6 +50,7 @@
     return null;
   }
 
+  // [DATES] Conversion Date locale -> YYYY-MM-DD
   function toLocalIsoDate(date) {
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -52,6 +58,7 @@
     return `${y}-${m}-${d}`;
   }
 
+  // [EXPORT] Raccourcis de dates (30 derniers jours, mois en cours, effacer)
   function applyExportDatePreset(preset, { todayIso, setCsvFromDate, setCsvToDate }) {
     if (typeof setCsvFromDate !== 'function' || typeof setCsvToDate !== 'function') return;
 
@@ -119,12 +126,15 @@
       loadAllData,
     } = props || {};
 
+    // [ÉTATS UI] Modales, filtres d'historique et verrous anti-doublon
     const [showExportModal, setShowExportModal] = useState(false);
     const [showPaymentModal, setShowPaymentModal] = useState(false);
     const [showAllMonths, setShowAllMonths] = useState(false);
     const [historyStatusFilter, setHistoryStatusFilter] = useState('all'); // all | validated | rejected
-    const [busyPaymentId, setBusyPaymentId] = useState(null);
+    const [busyPaymentId, setBusyPaymentId] = useState(null); // [ANTI-DOUBLON] Valider / Refuser par paiement
+    const [busySubmittingPayment, setBusySubmittingPayment] = useState(false); // [ANTI-DOUBLON] Création / déclaration
 
+    // [NORMALISATION] Sécurisation des collections reçues en props
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
     const externals = Array.isArray(externalContributors) ? externalContributors : [];
@@ -134,6 +144,7 @@
     const pendingList = Array.isArray(pendingPaymentsList) ? pendingPaymentsList : [];
     const historyList = Array.isArray(historyPaymentsList) ? historyPaymentsList : [];
 
+    // [ACCESSIBILITÉ MODALES] Bloque le scroll arrière-plan et ferme sur Echap
     useEffect(() => {
       const isModalOpen = showExportModal || showPaymentModal;
       if (!isModalOpen) return;
@@ -154,6 +165,7 @@
       };
     }, [showExportModal, showPaymentModal]);
 
+    // [HELPERS LOCAUX] Appels tolérants aux callbacks parents
     const safeToast = (msg) => {
       if (typeof showToast === 'function') showToast(msg);
     };
@@ -180,6 +192,7 @@
       return (dog && dog.username) || payment.payer_name || 'Autre';
     };
 
+    // [MÉMOS] Clé du mois courant (YYYY-MM) et libellés de filtres export
     const currentMonthKey = useMemo(() => {
       const iso = typeof todayIso === 'function' ? todayIso() : new Date().toISOString();
       return String(iso).slice(0, 7);
@@ -202,6 +215,7 @@
 
     const hasAnyExportFilter = Boolean(exportFilterLabel || exportDateRangeLabel);
 
+    // [MÉMOS] Répartition par plateforme (Revolut, etc.)
     const methodBreakdown = useMemo(() => {
       const source =
         csvRows.length > 0
@@ -217,6 +231,7 @@
         .sort((a, b) => b.sum - a.sum);
     }, [csvRows, historyList]);
 
+    // [MÉMOS] Évolution mensuelle avec delta relatif / absolu
     const monthsWithDelta = useMemo(() => {
       return byMonth.map((m, idx) => {
         const currentSum = Number(m.sum) || 0;
@@ -267,11 +282,11 @@
         ? byMonth.reduce((acc, x) => acc + (Number(x.sum) || 0), 0) / byMonth.length
         : 0;
     const visibleMonths = showAllMonths ? monthsWithDelta : monthsWithDelta.slice(0, 4);
-
     const maxDogTotal = Math.max(...byDog.map((d) => Number(d.total) || 0), 1);
 
     return (
       <div className="space-y-6">
+        {/* ==================== VUE DÉESSE : SYNTHÈSE & GRAPHIQUES ==================== */}
         {isGoddess && (
           <>
             <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] to-[#111114] border border-[#d4af37]/45 space-y-4">
@@ -334,8 +349,9 @@
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
+                      disabled={csvRows.length === 0}
                       onClick={() => handleExportPaymentsCsv && handleExportPaymentsCsv()}
-                      className="text-[#e7c86b] font-bold underline"
+                      className="text-[#e7c86b] font-bold underline disabled:opacity-40"
                     >
                       Exporter
                     </button>
@@ -359,6 +375,7 @@
               )}
             </div>
 
+            {/* [MODALE EXPORT CSV] */}
             {showExportModal && (
               <div
                 className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -438,7 +455,7 @@
                         onClick={() =>
                           applyExportDatePreset('clear', { todayIso, setCsvFromDate, setCsvToDate })
                         }
-                        className="px-2 py-1 rounded-lg bg-[#070708] border border-[#2c2518] text-[11px] text-[#9e947f] hover:text-[#f7f3e8]"
+                        className="px-2.5 py-1 rounded-lg bg-[#070708] border border-[#2c2518] text-[11px] text-[#9e947f] hover:text-[#f7f3e8]"
                       >
                         Effacer
                       </button>
@@ -480,13 +497,14 @@
 
                   <button
                     type="button"
+                    disabled={csvRows.length === 0}
                     onClick={() => {
                       if (typeof handleExportPaymentsCsv === 'function') {
                         handleExportPaymentsCsv();
                       }
                       setShowExportModal(false);
                     }}
-                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold"
+                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-40"
                   >
                     Exporter les tributs validés (.csv)
                   </button>
@@ -494,6 +512,7 @@
               </div>
             )}
 
+            {/* [GRAPHIQUE] Revenus par mois */}
             {byMonth.length > 0 && (
               <section className="p-4 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[#2c2518]">
@@ -562,6 +581,7 @@
               </section>
             )}
 
+            {/* [GRAPHIQUE] Total par payeur (cliquable pour filtrer l'export CSV) */}
             <section className="p-4 rounded-3xl bg-[#111114]/95 border border-[#3d321c] space-y-3 shadow-lg">
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#2c2518]">
                 <div className="flex items-center gap-2 min-w-0">
@@ -645,6 +665,7 @@
           </>
         )}
 
+        {/* ==================== VUE CHIEN : DÉCLARATION TRIBUT ==================== */}
         {!isGoddess && (
           <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -662,10 +683,11 @@
           </section>
         )}
 
+        {/* ==================== MODALE AJOUT / DÉCLARATION PAIEMENT ==================== */}
         {showPaymentModal && (
           <div
             className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-            onClick={() => setShowPaymentModal(false)}
+            onClick={() => !busySubmittingPayment && setShowPaymentModal(false)}
           >
             <div
               role="dialog"
@@ -679,8 +701,9 @@
                 </h3>
                 <button
                   type="button"
+                  disabled={busySubmittingPayment}
                   onClick={() => setShowPaymentModal(false)}
-                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9]"
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
                 >
                   Fermer
                 </button>
@@ -689,80 +712,92 @@
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!sb) return;
-                  const isOther = isGoddess && effectivePaymentDogId === '__other__';
-                  const targetDogId = isGoddess
-                    ? isOther
-                      ? null
-                      : effectivePaymentDogId
-                    : currentUser && currentUser.id;
-                  const externalPayerName = isOther
-                    ? String((newPayment && newPayment.externalName) || '').trim() || 'Autre'
-                    : null;
+                  // [ANTI-DOUBLON] Bloque double soumission et vérifie les prérequis
+                  if (!sb || !goddessId || busySubmittingPayment) return;
+
                   const amount = Number(newPayment && newPayment.amount);
-                  const method = String((newPayment && newPayment.method) || '').trim();
-                  const note = String((newPayment && newPayment.note) || '').trim();
-                  const paidAt =
-                    typeof todayIso === 'function'
-                      ? todayIso()
-                      : new Date().toISOString().slice(0, 10);
+                  if (!Number.isFinite(amount) || amount < 0.5) {
+                    return safeToast('Montant invalide (minimum 0,50 €).');
+                  }
 
-                  const payload = {
-                    goddess_id: goddessId,
-                    dog_id: targetDogId,
-                    amount,
-                    method,
-                    note,
-                    paid_at: paidAt,
-                    added_by: safeAddedBy,
-                    status: isGoddess ? 'validated' : 'pending',
-                  };
+                  setBusySubmittingPayment(true);
+                  try {
+                    const isOther = isGoddess && effectivePaymentDogId === '__other__';
+                    const targetDogId = isGoddess
+                      ? isOther
+                        ? null
+                        : effectivePaymentDogId
+                      : currentUser && currentUser.id;
+                    const externalPayerName = isOther
+                      ? String((newPayment && newPayment.externalName) || '').trim() || 'Autre'
+                      : null;
+                    const method = String((newPayment && newPayment.method) || '').trim();
+                    const note = String((newPayment && newPayment.note) || '').trim();
+                    const paidAt =
+                      typeof todayIso === 'function'
+                        ? todayIso()
+                        : new Date().toISOString().slice(0, 10);
 
-                  let { error } = await sb
-                    .from('payments')
-                    .insert(isOther ? { ...payload, payer_name: externalPayerName } : payload);
+                    const payload = {
+                      goddess_id: goddessId,
+                      dog_id: targetDogId,
+                      amount,
+                      method,
+                      note,
+                      paid_at: paidAt,
+                      added_by: safeAddedBy,
+                      status: isGoddess ? 'validated' : 'pending',
+                    };
 
-                  if (error && /payer_name/i.test(error.message || '')) {
-                    const fallbackNote = isOther
-                      ? `[${externalPayerName}] ${note}`.trim()
-                      : note;
-                    const fb = await sb
+                    // [COMPAT SQL] Fallback si la colonne payer_name n'existe pas encore
+                    let { error } = await sb
                       .from('payments')
-                      .insert({ ...payload, note: fallbackNote });
-                    error = fb.error;
-                  }
+                      .insert(isOther ? { ...payload, payer_name: externalPayerName } : payload);
 
-                  if (error) return safeToast('Erreur : ' + error.message);
+                    if (error && /payer_name/i.test(error.message || '')) {
+                      const fallbackNote = isOther
+                        ? `[${externalPayerName}] ${note}`.trim()
+                        : note;
+                      const fb = await sb
+                        .from('payments')
+                        .insert({ ...payload, note: fallbackNote });
+                      error = fb.error;
+                    }
 
-                  if (isGoddess && targetDogId) {
-                    safeNotify(
-                      targetDogId,
-                      `La Déesse a enregistré un tribut de ${formatEur(amount)} (${method}).`,
-                      'payment'
+                    if (error) return safeToast('Erreur : ' + error.message);
+
+                    if (isGoddess && targetDogId) {
+                      safeNotify(
+                        targetDogId,
+                        `La Déesse a enregistré un tribut de ${formatEur(amount)} (${method}).`,
+                        'payment'
+                      );
+                    } else if (!isGoddess) {
+                      const dogName = (currentUser && currentUser.username) || 'Un chien';
+                      safeNotify(
+                        goddessId,
+                        `${dogName} a déclaré un paiement de ${formatEur(amount)} (${method}).`,
+                        'payment'
+                      );
+                    }
+
+                    if (typeof setNewPayment === 'function') {
+                      setNewPayment({
+                        dogId: '',
+                        externalName: '',
+                        amount: '',
+                        method: '',
+                        note: '',
+                      });
+                    }
+                    setShowPaymentModal(false);
+                    safeToast(
+                      isGoddess ? 'Paiement enregistré !' : 'Paiement déclaré (en attente).'
                     );
-                  } else if (!isGoddess) {
-                    const dogName = (currentUser && currentUser.username) || 'Un chien';
-                    safeNotify(
-                      goddessId,
-                      `${dogName} a déclaré un paiement de ${formatEur(amount)} (${method}).`,
-                      'payment'
-                    );
+                    safeReload();
+                  } finally {
+                    setBusySubmittingPayment(false);
                   }
-
-                  if (typeof setNewPayment === 'function') {
-                    setNewPayment({
-                      dogId: '',
-                      externalName: '',
-                      amount: '',
-                      method: '',
-                      note: '',
-                    });
-                  }
-                  setShowPaymentModal(false);
-                  safeToast(
-                    isGoddess ? 'Paiement enregistré !' : 'Paiement déclaré (en attente).'
-                  );
-                  safeReload();
                 }}
                 className="space-y-2.5"
               >
@@ -843,16 +878,22 @@
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
+                    disabled={busySubmittingPayment}
                     onClick={() => setShowPaymentModal(false)}
-                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9]"
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9] disabled:opacity-50"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-xl gold-btn text-sm font-extrabold"
+                    disabled={busySubmittingPayment}
+                    className="flex-1 py-2.5 rounded-xl gold-btn text-sm font-extrabold disabled:opacity-50"
                   >
-                    {isGoddess ? 'Ajouter et valider' : 'Déclarer mon paiement'}
+                    {busySubmittingPayment
+                      ? 'En cours…'
+                      : isGoddess
+                        ? 'Ajouter et valider'
+                        : 'Déclarer mon paiement'}
                   </button>
                 </div>
               </form>
@@ -860,6 +901,7 @@
           </div>
         )}
 
+        {/* ==================== PAIEMENTS EN ATTENTE ==================== */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
@@ -902,64 +944,64 @@
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isGoddess ? (
                       <>
-                       <button
-              type="button"
-              disabled={busyPaymentId === p.id}
-              onClick={async () => {
-                if (!sb || typeof runSb !== 'function' || busyPaymentId === p.id) return;
-                setBusyPaymentId(p.id);
-                try {
-                  const ok = await runSb(
-                    sb.from('payments').update({ status: 'validated' }).eq('id', p.id),
-                    'Validé !'
-                  );
-                  if (!ok) return;
-                  if (p.dog_id) {
-                    safeNotify(
-                      p.dog_id,
-                      `Paiement de ${formatEur(p.amount)} validé !`,
-                      'payment',
-                      `pay-val-${p.id}`
-                    );
-                  }
-                  if (typeof safeReload === 'function') safeReload();
-                } finally {
-                  setBusyPaymentId((prev) => (prev === p.id ? null : prev));
-                }
-              }}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
-            >
-              {busyPaymentId === p.id ? 'En cours…' : 'Valider'}
-            </button>
-                       <button
-  type="button"
-  disabled={busyPaymentId === p.id}
-  onClick={async () => {
-    if (!sb || typeof runSb !== 'function' || busyPaymentId === p.id) return;
-    setBusyPaymentId(p.id);
-    try {
-      const ok = await runSb(
-        sb.from('payments').update({ status: 'rejected' }).eq('id', p.id),
-        'Refusé.'
-      );
-      if (!ok) return;
-      if (p.dog_id) {
-        safeNotify(
-          p.dog_id,
-          `Paiement de ${formatEur(p.amount)} refusé.`,
-          'payment',
-          `pay-rej-${p.id}`
-        );
-      }
-      if (typeof safeReload === 'function') safeReload();
-    } finally {
-      setBusyPaymentId((prev) => (prev === p.id ? null : prev));
-    }
-  }}
-  className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
->
-  {busyPaymentId === p.id ? 'En cours…' : 'Refuser'}
-</button>
+                        <button
+                          type="button"
+                          disabled={busyPaymentId === p.id}
+                          onClick={async () => {
+                            if (!sb || typeof runSb !== 'function' || busyPaymentId === p.id) return;
+                            setBusyPaymentId(p.id);
+                            try {
+                              const ok = await runSb(
+                                sb.from('payments').update({ status: 'validated' }).eq('id', p.id),
+                                'Validé !'
+                              );
+                              if (!ok) return;
+                              if (p.dog_id) {
+                                safeNotify(
+                                  p.dog_id,
+                                  `Paiement de ${formatEur(p.amount)} validé !`,
+                                  'payment',
+                                  `pay-val-${p.id}`
+                                );
+                              }
+                              if (typeof safeReload === 'function') safeReload();
+                            } finally {
+                              setBusyPaymentId((prev) => (prev === p.id ? null : prev));
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
+                        >
+                          {busyPaymentId === p.id ? 'En cours…' : 'Valider'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyPaymentId === p.id}
+                          onClick={async () => {
+                            if (!sb || typeof runSb !== 'function' || busyPaymentId === p.id) return;
+                            setBusyPaymentId(p.id);
+                            try {
+                              const ok = await runSb(
+                                sb.from('payments').update({ status: 'rejected' }).eq('id', p.id),
+                                'Refusé.'
+                              );
+                              if (!ok) return;
+                              if (p.dog_id) {
+                                safeNotify(
+                                  p.dog_id,
+                                  `Paiement de ${formatEur(p.amount)} refusé.`,
+                                  'payment',
+                                  `pay-rej-${p.id}`
+                                );
+                              }
+                              if (typeof safeReload === 'function') safeReload();
+                            } finally {
+                              setBusyPaymentId((prev) => (prev === p.id ? null : prev));
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
+                        >
+                          {busyPaymentId === p.id ? 'En cours…' : 'Refuser'}
+                        </button>
                       </>
                     ) : (
                       <span className="text-xs font-bold text-[#e7c86b]">En attente</span>
@@ -971,8 +1013,10 @@
           )}
         </section>
 
+        {/* [JOURNAL CHIEN] Section optionnelle injectée par App */}
         {!isGoddess && typeof renderDogJournalSection === 'function' && renderDogJournalSection()}
 
+        {/* ==================== HISTORIQUE DES PAIEMENTS ==================== */}
         {renderHistory(
           'Historique des paiements',
           filteredHistory.length,
