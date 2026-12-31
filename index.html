@@ -30,7 +30,7 @@
         }
     </script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-   <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./style.css" />
 </head>
 
 <body class="bg-[#070708] text-[#f5f2eb] min-h-[100dvh] antialiased">
@@ -57,14 +57,12 @@
     <script type="text/babel" src="./js/deesse.jsx"></script>
     <script type="text/babel" src="./js/accueil-chien.jsx"></script>
     <script type="text/babel" src="./js/accueil-deesse.jsx"></script>
-    
-    <script type="text/babel">
 
-        
+    <script type="text/babel">
+    // ==================== HELPERS GLOBAUX ====================
     const ReactGlobal = window.React;
     const ReactDOMGlobal = window.ReactDOM;
     const { useState, useEffect, useMemo, useRef } = ReactGlobal;
-
 
     const urlBase64ToUint8Array = (base64String) => {
       const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -77,7 +75,7 @@
       { id: 1, label: 'Lun' }, { id: 2, label: 'Mar' }, { id: 3, label: 'Mer' },
       { id: 4, label: 'Jeu' }, { id: 5, label: 'Ven' }, { id: 6, label: 'Sam' }, { id: 0, label: 'Dim' }
     ];
-   const todayIso = () => {
+    const todayIso = () => {
       try {
         const parts = new Intl.DateTimeFormat('fr-CA', {
           timeZone: 'Europe/Paris',
@@ -148,7 +146,7 @@
     };
     const formatDateRecurrence = (recurrence) => (recurrence === 'yearly' ? 'Tous les ans' : recurrence === 'monthly' ? 'Tous les mois' : 'Ponctuelle');
     const isTaskExpiredNextDay = (inst) => Boolean(inst && inst.status === 'pending' && inst.date_label && inst.date_label < todayIso());
-   const isTaskPastDeadline = (inst) => {
+    const isTaskPastDeadline = (inst) => {
       if (!inst || inst.status !== 'pending') return false;
       const today = todayIso();
       if (inst.date_label < today) return true;
@@ -170,9 +168,9 @@
       return false;
     };
     const isTaskPastDay = (inst) =>
-  Boolean(inst && inst.date_label && String(inst.date_label).slice(0, 10) < todayIso());
+      Boolean(inst && inst.date_label && String(inst.date_label).slice(0, 10) < todayIso());
     const canDogSubmitTask = (inst) =>
-  Boolean(inst && inst.status === 'pending' && !isTaskPastDay(inst) && !isTaskPastDeadline(inst));
+      Boolean(inst && inst.status === 'pending' && !isTaskPastDay(inst) && !isTaskPastDeadline(inst));
     const isTaskOverdueInvalid = (inst) => Boolean(
       inst && (
         inst.status === 'rejected' ||
@@ -180,7 +178,7 @@
         (inst.status === 'pending' && (isTaskExpiredNextDay(inst) || isTaskPastDeadline(inst)))
       )
     );
-    
+
     const TASK_STATUS_ORDER = { pending: 0, rejected: 1, submitted: 2, missed: 3, validated: 4 };
     const sortTasksTodoFirst = (tasks) => [...(tasks || [])].sort((a, b) => {
       const rankA = TASK_STATUS_ORDER[a.status] ?? 1;
@@ -238,7 +236,7 @@
             )[0];
           }
         }
-         if (!forGoddess) {
+        if (!forGoddess) {
           const todayMissed = list.find(
             (i) => i.date_label === today && (i.status === 'missed' || i.is_overdue)
           );
@@ -317,7 +315,9 @@
       reader.readAsDataURL(file);
     });
 
+    // ==================== COMPOSANT APP ====================
     function App() {
+      // [ETATS PRINCIPAUX]
       const [loading, setLoading] = useState(true);
       const [refreshing, setRefreshing] = useState(false);
       const [authBusy, setAuthBusy] = useState(false);
@@ -342,6 +342,13 @@
         require_proof: false,
       });
       const [randomProofUploading, setRandomProofUploading] = useState(null);
+
+      // [ANTI-DOUBLON] Verrous locaux pour ordres surprises et sanctions (reset via try / finally)
+      const [busyRandomActionId, setBusyRandomActionId] = useState(null); // Validation / action par inst.id
+      const [evaluatingRandom, setEvaluatingRandom] = useState(false); // Evaluation / declenchement en cours
+      const [creatingRandomRule, setCreatingRandomRule] = useState(false); // Creation regle surprise en cours
+      const [penaltyBusy, setPenaltyBusy] = useState(false); // Execution choix de sanction en cours
+
       const [nowMs, setNowMs] = useState(() => Date.now());
       const [historyOpen, setHistoryOpen] = useState({
         goddessTasks: false,
@@ -499,6 +506,7 @@
       const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
       const safeAddedBy = isGoddess ? 'goddess' : 'dog';
 
+      // [NOTIFS] Archivage des notifications lues
       const handleArchiveReadNotifications = async (options = {}) => {
         const { olderThanDays = null } = options || {};
         if (!currentUser?.id || !sb || isArchivingNotifs) return;
@@ -556,125 +564,138 @@
         }
       };
 
+      // [ORDRES SURPRISES] Creation de regle (anti-doublon: creatingRandomRule)
       const handleCreateRandomTaskRule = async (e) => {
         e?.preventDefault?.();
-        if (!currentUser?.id || !sb) return;
+        if (!currentUser?.id || !sb || creatingRandomRule) return;
         const targetDogId = randomRuleForm.dog_id || myDogs[0]?.id || '';
         if (!targetDogId || !randomRuleForm.title.trim()) {
           showToast('Choisis un chien et un titre.');
           return;
         }
 
-        const payload = {
-          goddess_id: currentUser.id,
-          dog_id: targetDogId,
-          title: randomRuleForm.title.trim(),
-          description: (randomRuleForm.description || '').trim(),
-          window_start: randomRuleForm.window_start || '09:00',
-          window_end: randomRuleForm.window_end || '21:00',
-          duration_minutes: Math.max(1, Number(randomRuleForm.duration_minutes) || 30),
-          points_reward: Number(randomRuleForm.points_reward) || 0,
-          require_proof: Boolean(randomRuleForm.require_proof),
-          is_active: true,
-        };
+        setCreatingRandomRule(true);
+        try {
+          const payload = {
+            goddess_id: currentUser.id,
+            dog_id: targetDogId,
+            title: randomRuleForm.title.trim(),
+            description: (randomRuleForm.description || '').trim(),
+            window_start: randomRuleForm.window_start || '09:00',
+            window_end: randomRuleForm.window_end || '21:00',
+            duration_minutes: Math.max(1, Number(randomRuleForm.duration_minutes) || 30),
+            points_reward: Number(randomRuleForm.points_reward) || 0,
+            require_proof: Boolean(randomRuleForm.require_proof),
+            is_active: true,
+          };
 
-        const { error } = await sb.from('random_task_rules').insert(payload);
-        if (error) {
-          showToast(error.message || 'Erreur création règle.');
-          return;
+          const { error } = await sb.from('random_task_rules').insert(payload);
+          if (error) {
+            showToast(error.message || 'Erreur création règle.');
+            return;
+          }
+
+          showToast('Ordre surprise enregistré.');
+          setRandomRuleForm((prev) => ({ ...prev, title: '', description: '', require_proof: false }));
+          await loadAllData(false);
+        } finally {
+          setCreatingRandomRule(false);
         }
-
-        showToast('Ordre surprise enregistré.');
-        setRandomRuleForm((prev) => ({ ...prev, title: '', description: '', require_proof: false }));
-        await loadAllData(false);
       };
 
+      // [ORDRES SURPRISES] Evaluation auto & declenchement manuel (anti-doublon: evaluatingRandom)
       const evaluateRandomTasks = async ({ forceTriggerRuleId = null } = {}) => {
-        if (!sb || !currentUser?.id) return;
-        const now = new Date();
-        const nowIso = now.toISOString();
-        const today = todayIso();
-        const nowMin = now.getHours() * 60 + now.getMinutes();
+        if (!sb || !currentUser?.id || evaluatingRandom) return;
+        setEvaluatingRandom(true);
+        try {
+          const now = new Date();
+          const nowIso = now.toISOString();
+          const today = todayIso();
+          const nowMin = now.getHours() * 60 + now.getMinutes();
 
-        const expiredIds = randomTaskInstances
-          .filter((inst) => inst.status === 'active' && new Date(inst.expires_at) <= now)
-          .map((inst) => inst.id);
+          const expiredIds = randomTaskInstances
+            .filter((inst) => inst.status === 'active' && new Date(inst.expires_at) <= now)
+            .map((inst) => inst.id);
 
-        if (expiredIds.length > 0) {
-          await sb.from('random_task_instances').update({ status: 'expired' }).in('id', expiredIds);
-          if (isGoddess) {
-            for (const eid of expiredIds) {
-              const expiredInst = randomTaskInstances.find((x) => x.id === eid);
-              if (expiredInst) {
-                const dog = myDogs.find((d) => d.id === expiredInst.dog_id);
-                notify(
-                  goddessId,
-                  `Ordre surprise expiré : "${expiredInst.title}" (${dog?.username || 'Chien'}). Choix de sanction requis.`,
-                  'task',
-                  `rnd-exp-${expiredInst.id}`
-                ).catch(() => {});
+          if (expiredIds.length > 0) {
+            await sb.from('random_task_instances').update({ status: 'expired' }).in('id', expiredIds);
+            if (isGoddess) {
+              for (const eid of expiredIds) {
+                const expiredInst = randomTaskInstances.find((x) => x.id === eid);
+                if (expiredInst) {
+                  const dog = myDogs.find((d) => d.id === expiredInst.dog_id);
+                  notify(
+                    goddessId,
+                    `Ordre surprise expiré : "${expiredInst.title}" (${dog?.username || 'Chien'}). Choix de sanction requis.`,
+                    'task',
+                    `rnd-exp-${expiredInst.id}`
+                  ).catch(() => {});
+                }
               }
             }
           }
-        }
 
-        let changed = expiredIds.length > 0;
+          let changed = expiredIds.length > 0;
 
-        for (const rule of randomTaskRules) {
-          if (!rule.is_active && rule.id !== forceTriggerRuleId) continue;
-          if (rule.last_triggered_date === today && rule.id !== forceTriggerRuleId) continue;
+          for (const rule of randomTaskRules) {
+            if (!rule.is_active && rule.id !== forceTriggerRuleId) continue;
+            if (rule.last_triggered_date === today && rule.id !== forceTriggerRuleId) continue;
 
-          const hasActiveInstance = randomTaskInstances.some(
-            (inst) => inst.rule_id === rule.id && ['active', 'submitted'].includes(inst.status)
-          );
-          if (hasActiveInstance && rule.id !== forceTriggerRuleId) continue;
+            const hasActiveInstance = randomTaskInstances.some(
+              (inst) => inst.rule_id === rule.id && ['active', 'submitted'].includes(inst.status)
+            );
+            if (hasActiveInstance && rule.id !== forceTriggerRuleId) continue;
 
-          const startMin = parseMinutes(rule.window_start);
-          const endMin = parseMinutes(rule.window_end);
-          const inWindow = nowMin >= startMin && nowMin <= endMin;
+            const startMin = parseMinutes(rule.window_start);
+            const endMin = parseMinutes(rule.window_end);
+            const inWindow = nowMin >= startMin && nowMin <= endMin;
 
-          const remainingSlots = Math.max(1, endMin - nowMin + 1);
-          const shouldTrigger =
-            rule.id === forceTriggerRuleId ||
-            (inWindow && Math.random() < Math.min(1, 2 / remainingSlots));
+            const remainingSlots = Math.max(1, endMin - nowMin + 1);
+            const shouldTrigger =
+              rule.id === forceTriggerRuleId ||
+              (inWindow && Math.random() < Math.min(1, 2 / remainingSlots));
 
-          if (!shouldTrigger) continue;
+            if (!shouldTrigger) continue;
 
-          const expiresAt = new Date(now.getTime() + (rule.duration_minutes || 30) * 60 * 1000).toISOString();
+            const expiresAt = new Date(now.getTime() + (rule.duration_minutes || 30) * 60 * 1000).toISOString();
 
-          const { error: insErr } = await sb.from('random_task_instances').insert({
-            rule_id: rule.id,
-            goddess_id: rule.goddess_id,
-            dog_id: rule.dog_id,
-            title: rule.title,
-            description: rule.description,
-            points_reward: rule.points_reward,
-            require_proof: rule.require_proof,
-            status: 'active',
-            triggered_at: nowIso,
-            expires_at: expiresAt,
-          });
+            const { error: insErr } = await sb.from('random_task_instances').insert({
+              rule_id: rule.id,
+              goddess_id: rule.goddess_id,
+              dog_id: rule.dog_id,
+              title: rule.title,
+              description: rule.description,
+              points_reward: rule.points_reward,
+              require_proof: rule.require_proof,
+              status: 'active',
+              triggered_at: nowIso,
+              expires_at: expiresAt,
+            });
 
-          if (!insErr) {
-            await sb.from('random_task_rules').update({ last_triggered_date: today }).eq('id', rule.id);
-            notify(
-              rule.dog_id,
-              `Ordre surprise : "${rule.title}" (${rule.duration_minutes} min pour agir !)`,
-              'task',
-              `rnd-${rule.id}-${today}`
-            ).catch(() => {});
-            changed = true;
+            if (!insErr) {
+              await sb.from('random_task_rules').update({ last_triggered_date: today }).eq('id', rule.id);
+              notify(
+                rule.dog_id,
+                `Ordre surprise : "${rule.title}" (${rule.duration_minutes} min pour agir !)`,
+                'task',
+                `rnd-${rule.id}-${today}`
+              ).catch(() => {});
+              changed = true;
+            }
           }
-        }
 
-        if (changed) {
-          if (forceTriggerRuleId) showToast('Ordre surprise déclenché !');
-          await loadAllData(false);
+          if (changed) {
+            if (forceTriggerRuleId) showToast('Ordre surprise déclenché !');
+            await loadAllData(false);
+          }
+        } finally {
+          setEvaluatingRandom(false);
         }
       };
 
+      // [ORDRES SURPRISES] Soumission chien (anti-doublon: randomProofUploading)
       const handleSubmitRandomTask = async (inst, file = null) => {
-        if (!sb || !inst) return;
+        if (!sb || !inst || randomProofUploading === inst.id) return;
         if (inst.require_proof && !file) {
           showToast('Une preuve photo est obligatoire.');
           return;
@@ -748,30 +769,36 @@
         });
       };
 
+      // [ORDRES SURPRISES] Validation goddess (anti-doublon: busyRandomActionId)
       const handleValidateRandomInstance = async (inst, decision = 'validated') => {
-        if (!sb || !inst) return;
+        if (!sb || !inst || busyRandomActionId === inst.id) return;
         if (decision === 'refused' || decision === 'rejected') {
           openRandomPenaltyModal(inst, 'reject');
           return;
         }
-        const ok = await runSb(
-          sb.from('random_task_instances').update({ status: decision }).eq('id', inst.id),
-          'Ordre surprise validé !'
-        );
-        if (!ok) return;
-        if (decision === 'validated' && Number(inst.points_reward) > 0) {
-          const dog = myDogs.find((d) => d.id === inst.dog_id);
-          if (dog) {
-            await sb.from('profiles').update({ points: (dog.points || 0) + Number(inst.points_reward) }).eq('id', dog.id);
+        setBusyRandomActionId(inst.id);
+        try {
+          const ok = await runSb(
+            sb.from('random_task_instances').update({ status: decision }).eq('id', inst.id),
+            'Ordre surprise validé !'
+          );
+          if (!ok) return;
+          if (decision === 'validated' && Number(inst.points_reward) > 0) {
+            const dog = myDogs.find((d) => d.id === inst.dog_id);
+            if (dog) {
+              await sb.from('profiles').update({ points: (dog.points || 0) + Number(inst.points_reward) }).eq('id', dog.id);
+            }
           }
+          notify(
+            inst.dog_id,
+            `Ordre surprise "${inst.title}" validé ! +${inst.points_reward || 0} pts.`,
+            'task',
+            `rnd-val-${inst.id}`
+          ).catch(() => {});
+          await loadAllData(false);
+        } finally {
+          setBusyRandomActionId((prev) => (prev === inst.id ? null : prev));
         }
-        notify(
-          inst.dog_id,
-          `Ordre surprise "${inst.title}" validé ! +${inst.points_reward || 0} pts.`,
-          'task',
-          `rnd-val-${inst.id}`
-        ).catch(() => {});
-        await loadAllData(false);
       };
 
       const activeRandomInstancesForDog = useMemo(
@@ -1305,6 +1332,7 @@
         await sendPushToUser(targetUserId, 'Régence', message, meta, `regence-${type}`, type);
       };
 
+      // ==================== CHARGEMENT & SYNC ====================
       const loadAllData = async (runDailySync = false, passedSession = undefined, preferredWheelId = null, force = false) => {
         if (!sb) { setLoading(false); return; }
         if (loadInFlightRef.current) {
@@ -2073,33 +2101,33 @@
         showToast('Reçu CSV téléchargé.');
       };
 
-     const priorityQueue = useMemo(() => {
-  if (!isGoddess) return [];
-  const items = [];
-  missedPendingDecisions.forEach((inst) => items.push({ id: `missed_${inst.id}`, kind: 'missed', priority: 1, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Hors délai • ${inst.date_label} (limite ${inst.deadline_time})`, raw: inst }));
-  pendingRandomForGoddess.forEach((inst) => {
-    const isExpired = inst.status === 'expired' || (inst.status === 'active' && new Date(inst.expires_at).getTime() <= nowMs);
-    items.push({
-      id: `rnd_${inst.id}`,
-      kind: 'surprise',
-      priority: 1,
-      dogId: inst.dog_id,
-      dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien',
-      title: inst.title,
-      subtitle: inst.status === 'submitted'
-        ? `Ordre surprise • Preuve à valider • +${inst.points_reward || 0} pts`
-        : isExpired
-          ? 'Ordre surprise • Expiré (sanction)'
-          : `Ordre surprise • En cours • +${inst.points_reward || 0} pts`,
-      raw: inst,
-    });
-  });
-  visibleTasks.filter((t) => t.status === 'submitted').forEach((inst) => items.push({ id: `proof_${inst.id}`, kind: 'proof', priority: 2, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Preuve photo • ${inst.date_label} • +${inst.points_snapshot} pts`, raw: inst }));
-  pendingPunishmentsToValidate.forEach((log) => items.push({ id: `pun_${log.id}`, kind: 'punishment', priority: 3, dogId: log.dog_id, dogName: myDogs.find((d) => d.id === log.dog_id)?.username || 'Chien', title: log.result, subtitle: log.status === 'dog_done' ? 'Punition déclarée faite' : 'Punition en cours', raw: log }));
-  pendingRedemptions.forEach((rd) => items.push({ id: `rew_${rd.id}`, kind: 'reward', priority: 4, dogId: rd.dog_id, dogName: myDogs.find((d) => d.id === rd.dog_id)?.username || 'Chien', title: rd.reward_title, subtitle: `Achat boutique • ${rd.cost} pts • ${rd.date_label}`, raw: rd }));
-  pendingPaymentsList.forEach((p) => items.push({ id: `pay_${p.id}`, kind: 'payment', priority: 5, dogId: p.dog_id || '__other__', dogName: myDogs.find((d) => d.id === p.dog_id)?.username || p.payer_name || 'Autre', title: `${p.amount} € via ${p.method}`, subtitle: `Tribut en attente • ${p.note || 'Tribut'}`, raw: p }));
-  return items.sort((a, b) => a.priority - b.priority);
-}, [isGoddess, missedPendingDecisions, pendingRandomForGoddess, nowMs, visibleTasks, pendingPunishmentsToValidate, pendingRedemptions, pendingPaymentsList, myDogs]);
+      const priorityQueue = useMemo(() => {
+        if (!isGoddess) return [];
+        const items = [];
+        missedPendingDecisions.forEach((inst) => items.push({ id: `missed_${inst.id}`, kind: 'missed', priority: 1, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Hors délai • ${inst.date_label} (limite ${inst.deadline_time})`, raw: inst }));
+        pendingRandomForGoddess.forEach((inst) => {
+          const isExpired = inst.status === 'expired' || (inst.status === 'active' && new Date(inst.expires_at).getTime() <= nowMs);
+          items.push({
+            id: `rnd_${inst.id}`,
+            kind: 'surprise',
+            priority: 1,
+            dogId: inst.dog_id,
+            dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien',
+            title: inst.title,
+            subtitle: inst.status === 'submitted'
+              ? `Ordre surprise • Preuve à valider • +${inst.points_reward || 0} pts`
+              : isExpired
+                ? 'Ordre surprise • Expiré (sanction)'
+                : `Ordre surprise • En cours • +${inst.points_reward || 0} pts`,
+            raw: inst,
+          });
+        });
+        visibleTasks.filter((t) => t.status === 'submitted').forEach((inst) => items.push({ id: `proof_${inst.id}`, kind: 'proof', priority: 2, dogId: inst.dog_id, dogName: myDogs.find((d) => d.id === inst.dog_id)?.username || 'Chien', title: inst.title_snapshot, subtitle: `Preuve photo • ${inst.date_label} • +${inst.points_snapshot} pts`, raw: inst }));
+        pendingPunishmentsToValidate.forEach((log) => items.push({ id: `pun_${log.id}`, kind: 'punishment', priority: 3, dogId: log.dog_id, dogName: myDogs.find((d) => d.id === log.dog_id)?.username || 'Chien', title: log.result, subtitle: log.status === 'dog_done' ? 'Punition déclarée faite' : 'Punition en cours', raw: log }));
+        pendingRedemptions.forEach((rd) => items.push({ id: `rew_${rd.id}`, kind: 'reward', priority: 4, dogId: rd.dog_id, dogName: myDogs.find((d) => d.id === rd.dog_id)?.username || 'Chien', title: rd.reward_title, subtitle: `Achat boutique • ${rd.cost} pts • ${rd.date_label}`, raw: rd }));
+        pendingPaymentsList.forEach((p) => items.push({ id: `pay_${p.id}`, kind: 'payment', priority: 5, dogId: p.dog_id || '__other__', dogName: myDogs.find((d) => d.id === p.dog_id)?.username || p.payer_name || 'Autre', title: `${p.amount} € via ${p.method}`, subtitle: `Tribut en attente • ${p.note || 'Tribut'}`, raw: p }));
+        return items.sort((a, b) => a.priority - b.priority);
+      }, [isGoddess, missedPendingDecisions, pendingRandomForGoddess, nowMs, visibleTasks, pendingPunishmentsToValidate, pendingRedemptions, pendingPaymentsList, myDogs]);
 
       const filteredPriorityQueue = useMemo(() => {
         return priorityQueue.filter((item) => {
@@ -2402,66 +2430,75 @@
         showToast('Tâche créée !');
         loadAllData(false);
       };
+
       const openPenaltyModal = (inst, kind) => {
         setPenaltyModal({ inst, kind, reasonLabel: kind === 'reject' ? 'Validation refusée' : `Tâche non réalisée à temps (${inst.date_label})`, showPresetInput: false, presetText: '' });
       };
+
+      // [ANTI-DOUBLON] Execution choix de sanction (verrou: penaltyBusy)
       const executePenaltyChoice = async (choice, customPresetText = '') => {
-        if (!penaltyModal) return;
-        const { inst, kind, reasonLabel } = penaltyModal;
-        const reasonFull = `${reasonLabel} : ${inst.title_snapshot}`;
-        const isRandom = Boolean(inst.isRandom);
-        const nextStatus = isRandom
-          ? (kind === 'reject' ? 'refused' : 'expired')
-          : (kind === 'reject' ? 'rejected' : 'missed');
+        if (!penaltyModal || penaltyBusy) return;
+        setPenaltyBusy(true);
+        try {
+          const { inst, kind, reasonLabel } = penaltyModal;
+          const reasonFull = `${reasonLabel} : ${inst.title_snapshot}`;
+          const isRandom = Boolean(inst.isRandom);
+          const nextStatus = isRandom
+            ? (kind === 'reject' ? 'refused' : 'expired')
+            : (kind === 'reject' ? 'rejected' : 'missed');
 
-        const updateTableStatus = async () => {
-          if (isRandom) {
+          const updateTableStatus = async () => {
+            if (isRandom) {
+              return runSb(
+                sb.from('random_task_instances').update({ status: nextStatus }).eq('id', inst.id)
+              );
+            }
             return runSb(
-              sb.from('random_task_instances').update({ status: nextStatus }).eq('id', inst.id)
+              sb.from('task_instances').update({ status: nextStatus, is_overdue: false }).eq('id', inst.id)
             );
-          }
-          return runSb(
-            sb.from('task_instances').update({ status: nextStatus, is_overdue: false }).eq('id', inst.id)
-          );
-        };
+          };
 
-        if (choice === 'none') {
+          if (choice === 'none') {
+            const ok = await updateTableStatus();
+            if (!ok) return;
+            markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
+            await sb.from('notifications').update({ is_read: true }).eq('target_user_id', goddessId).eq('is_read', false).ilike('message', `%${inst.title_snapshot}%`);
+            notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de ne rien faire.`, 'punishment', `pen-none-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
+            showToast('Choix enregistré : aucune punition.');
+            setPenaltyModal(null);
+            loadAllData(false);
+            return;
+          }
+          if (choice === 'preset') {
+            const clean = (customPresetText || '').trim();
+            if (!clean) return showToast('Saisissez ou sélectionnez une punition prédéfinie.');
+            const ok = await updateTableStatus();
+            if (!ok) return;
+            markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
+            await sb.from('punishment_logs').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_name: 'Prédéfinie', result: clean, reason: reasonFull, date_label: todayIso(), status: 'pending' });
+            notify(inst.dog_id, `${reasonFull} — la Déesse a choisi une punition prédéfinie : ${clean}.`, 'punishment', `pen-pre-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
+            setPenaltyModal(null);
+            showToast('Punition prédéfinie envoyée au chien.');
+            loadAllData(false);
+            return;
+          }
+          const defWheel = wheels.find((w) => w.is_default) || wheels[0];
           const ok = await updateTableStatus();
           if (!ok) return;
           markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-          await sb.from('notifications').update({ is_read: true }).eq('target_user_id', goddessId).eq('is_read', false).ilike('message', `%${inst.title_snapshot}%`);
-          notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de ne rien faire.`, 'punishment', `pen-none-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
-          showToast('Choix enregistré : aucune punition.');
+          await sb.from('pending_wheel_spins').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_id: defWheel?.id || null, reason: reasonFull });
+          notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de tourner la roue. Résultat à venir.`, 'punishment', `pen-wheel-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
+          if (defWheel) selectWheel(defWheel.id);
+          setWheelTargetDogId(inst.dog_id);
           setPenaltyModal(null);
+          setActiveTab('wheel');
+          showToast('Roue prête : lancez le tirage pour notifier le résultat.');
           loadAllData(false);
-          return;
+        } finally {
+          setPenaltyBusy(false);
         }
-        if (choice === 'preset') {
-          const clean = (customPresetText || '').trim();
-          if (!clean) return showToast('Saisissez ou sélectionnez une punition prédéfinie.');
-          const ok = await updateTableStatus();
-          if (!ok) return;
-          markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-          await sb.from('punishment_logs').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_name: 'Prédéfinie', result: clean, reason: reasonFull, date_label: todayIso(), status: 'pending' });
-          notify(inst.dog_id, `${reasonFull} — la Déesse a choisi une punition prédéfinie : ${clean}.`, 'punishment', `pen-pre-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
-          setPenaltyModal(null);
-          showToast('Punition prédéfinie envoyée au chien.');
-          loadAllData(false);
-          return;
-        }
-        const defWheel = wheels.find((w) => w.is_default) || wheels[0];
-        const ok = await updateTableStatus();
-        if (!ok) return;
-        markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-        await sb.from('pending_wheel_spins').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_id: defWheel?.id || null, reason: reasonFull });
-        notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de tourner la roue. Résultat à venir.`, 'punishment', `pen-wheel-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
-        if (defWheel) selectWheel(defWheel.id);
-        setWheelTargetDogId(inst.dog_id);
-        setPenaltyModal(null);
-        setActiveTab('wheel');
-        showToast('Roue prête : lancez le tirage pour notifier le résultat.');
-        loadAllData(false);
       };
+
       const handleAddPreset = async (e) => {
         e.preventDefault();
         const label = newPresetLabel.trim();
@@ -2473,7 +2510,7 @@
       const handleSendDraftProof = async (inst) => {
         const draft = draftProofs[inst.id];
         if (!draft?.blob) return;
-       if (!canDogSubmitTask(inst)) {
+        if (!canDogSubmitTask(inst)) {
           clearProofDraft(inst.id);
           return setTaskErrorMap((p) => ({
             ...p,
@@ -2536,7 +2573,9 @@
         }
       };
 
+      // [RECOMPENSES] Garde-fou currentUser + RPC
       const handleBuyReward = async (r) => {
+        if (!currentUser || !r) return;
         if ((currentUser.points || 0) < r.cost) return showToast('Points insuffisants !');
         const payload = { p_reward_id: r.id };
         const meta = { goddessId, message: `${currentUser.username} a acheté : ${r.title} (${r.cost} pts)` };
@@ -2684,11 +2723,13 @@
         );
       };
 
+      // [ORDRES SURPRISES] Carte avec anti-doublon (busyRandomActionId / penaltyBusy / isUploading)
       const renderRandomTaskCard = ({ inst, pendingCount = 0 }) => {
         const dog = myDogs.find((u) => u.id === inst.dog_id);
         const isExpired = inst.status === 'expired' || (inst.status === 'active' && new Date(inst.expires_at).getTime() <= nowMs);
         const needsDecision = isGoddess && isExpired && !resolvedTaskIds.includes(`rnd_${inst.id}`);
         const isUploading = randomProofUploading === inst.id;
+        const isBusyRandom = busyRandomActionId === inst.id || isUploading;
 
         return (
           <div key={inst.id} className={`p-4 rounded-2xl bg-[#111114] border ${needsDecision ? 'border-rose-700/60' : 'border-[#2c2518]'} space-y-2.5`}>
@@ -2726,13 +2767,13 @@
                 )}
                 {inst.status === 'submitted' && (
                   <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-[#2c2518]">
-                    <button type="button" onClick={() => handleValidateRandomInstance(inst, 'validated')} className="py-2 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold">Valider</button>
-                    <button type="button" onClick={() => openRandomPenaltyModal(inst, 'reject')} className="py-2 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold">Refuser</button>
+                    <button type="button" disabled={isBusyRandom} onClick={() => handleValidateRandomInstance(inst, 'validated')} className="py-2 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50">{isBusyRandom ? 'En cours…' : 'Valider'}</button>
+                    <button type="button" disabled={isBusyRandom} onClick={() => openRandomPenaltyModal(inst, 'reject')} className="py-2 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50">Refuser</button>
                   </div>
                 )}
                 {needsDecision && (
                   <div className="pt-1.5 border-t border-[#2c2518] flex justify-end">
-                    <button type="button" onClick={() => openRandomPenaltyModal(inst, 'expired')} className="px-3 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[11px] font-bold">Choisir sanction</button>
+                    <button type="button" disabled={isBusyRandom || penaltyBusy} onClick={() => openRandomPenaltyModal(inst, 'expired')} className="px-3 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[11px] font-bold disabled:opacity-50">Choisir sanction</button>
                   </div>
                 )}
               </>
@@ -2858,7 +2899,7 @@
         { id: 'home', label: 'Accueil', icon: Icons.Home, badge: goddessActionCount },
         { id: 'tasks', label: 'Tâches', icon: Icons.CheckCircle, badge: pendingReviewsCount + missedPendingDecisions.length + pendingRandomForGoddess.length },
         { id: 'rewards', label: 'Récompenses', icon: Icons.Award, badge: pendingRedemptions.length },
-       { id: 'wheel', label: 'Roue', icon: Icons.Disc, badge: pendingSpins.length + dogDonePunishmentsCount, badgeTone: dogDonePunishmentsCount > 0 ? 'emerald' : 'gold' },
+        { id: 'wheel', label: 'Roue', icon: Icons.Disc, badge: pendingSpins.length + dogDonePunishmentsCount, badgeTone: dogDonePunishmentsCount > 0 ? 'emerald' : 'gold' },
         { id: 'goddess_space', label: 'Déesse', icon: Icons.Crown },
         { id: 'accounting', label: 'Compta', icon: Icons.TrendingUp, badge: pendingPaymentsCount },
       ] : [
@@ -3006,66 +3047,66 @@
           {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-[#111114]/95 border border-[#d4af37] text-xs sm:text-sm font-semibold shadow-2xl text-center max-w-[90vw] backdrop-blur-md text-[#f7e7b4]">{toast}</div>}
 
           {window.AppModals && (
-  <window.AppModals
-    isGoddess={isGoddess}
-    Icons={Icons}
-    journalModalOpen={journalModalOpen}
-    setJournalModalOpen={setJournalModalOpen}
-    buildDogReceiptText={buildDogReceiptText}
-    handleCopyDogReceipt={handleCopyDogReceipt}
-    handleExportDogReceiptCsv={handleExportDogReceiptCsv}
-    lightboxUrl={lightboxUrl}
-    setLightboxUrl={setLightboxUrl}
-    dogToRemove={dogToRemove}
-    removingDog={removingDog}
-    unlinkError={unlinkError}
-    closeRemoveDogModal={closeRemoveDogModal}
-    handleConfirmUnlinkDog={handleConfirmUnlinkDog}
-    penaltyModal={penaltyModal}
-    setPenaltyModal={setPenaltyModal}
-    penaltyImpact={penaltyImpact}
-    punishmentPresets={punishmentPresets}
-    executePenaltyChoice={executePenaltyChoice}
-    notifOpen={notifOpen}
-    setNotifOpen={setNotifOpen}
-    activeNotifications={activeNotifications}
-    unreadNotificationsCount={unreadNotificationsCount}
-    readNotificationsCount={readNotificationsCount}
-    isArchivingNotifs={isArchivingNotifs}
-    handleArchiveReadNotifications={handleArchiveReadNotifications}
-    handleMarkAllRead={handleMarkAllRead}
-    handleNotificationClick={handleNotificationClick}
-    notifSettingsOpen={notifSettingsOpen}
-    setNotifSettingsOpen={setNotifSettingsOpen}
-    pushEnabled={pushEnabled}
-    pushBusy={pushBusy}
-    handleEnablePush={handleEnablePush}
-    notifPrefs={notifPrefs}
-    toggleNotifPref={toggleNotifPref}
-  />
-)}
+            <window.AppModals
+              isGoddess={isGoddess}
+              Icons={Icons}
+              journalModalOpen={journalModalOpen}
+              setJournalModalOpen={setJournalModalOpen}
+              buildDogReceiptText={buildDogReceiptText}
+              handleCopyDogReceipt={handleCopyDogReceipt}
+              handleExportDogReceiptCsv={handleExportDogReceiptCsv}
+              lightboxUrl={lightboxUrl}
+              setLightboxUrl={setLightboxUrl}
+              dogToRemove={dogToRemove}
+              removingDog={removingDog}
+              unlinkError={unlinkError}
+              closeRemoveDogModal={closeRemoveDogModal}
+              handleConfirmUnlinkDog={handleConfirmUnlinkDog}
+              penaltyModal={penaltyModal}
+              setPenaltyModal={setPenaltyModal}
+              penaltyImpact={penaltyImpact}
+              punishmentPresets={punishmentPresets}
+              executePenaltyChoice={executePenaltyChoice}
+              notifOpen={notifOpen}
+              setNotifOpen={setNotifOpen}
+              activeNotifications={activeNotifications}
+              unreadNotificationsCount={unreadNotificationsCount}
+              readNotificationsCount={readNotificationsCount}
+              isArchivingNotifs={isArchivingNotifs}
+              handleArchiveReadNotifications={handleArchiveReadNotifications}
+              handleMarkAllRead={handleMarkAllRead}
+              handleNotificationClick={handleNotificationClick}
+              notifSettingsOpen={notifSettingsOpen}
+              setNotifSettingsOpen={setNotifSettingsOpen}
+              pushEnabled={pushEnabled}
+              pushBusy={pushBusy}
+              handleEnablePush={handleEnablePush}
+              notifPrefs={notifPrefs}
+              toggleNotifPref={toggleNotifPref}
+            />
+          )}
 
-        {window.AppChromeHeader && (
-  <window.AppChromeHeader
-    isGoddess={isGoddess}
-    Icons={Icons}
-    profile={currentUser}
-    isOnline={typeof navigator !== 'undefined' ? navigator.onLine : true}
-    pendingQueueCount={offlineQueue.length}
-    isSyncingQueue={isFlushingQueue}
-    flushOfflineQueue={flushOfflineQueue}
-    pushEnabled={pushEnabled}
-    pushBusy={pushBusy}
-    handleEnablePush={handleEnablePush}
-    notifOpen={notifOpen}
-    setNotifOpen={setNotifOpen}
-    unreadNotificationsCount={unreadNotificationsCount}
-    setNotifSettingsOpen={setNotifSettingsOpen}
-    refreshing={refreshing}
-    handleRefresh={handleManualRefresh}
-    handleSignOut={handleLogout}
-  />
-)}
+          {window.AppChromeHeader && (
+            <window.AppChromeHeader
+              isGoddess={isGoddess}
+              Icons={Icons}
+              profile={currentUser}
+              isOnline={typeof navigator !== 'undefined' ? navigator.onLine : true}
+              pendingQueueCount={offlineQueue.length}
+              isSyncingQueue={isFlushingQueue}
+              flushOfflineQueue={flushOfflineQueue}
+              pushEnabled={pushEnabled}
+              pushBusy={pushBusy}
+              handleEnablePush={handleEnablePush}
+              notifOpen={notifOpen}
+              setNotifOpen={setNotifOpen}
+              unreadNotificationsCount={unreadNotificationsCount}
+              setNotifSettingsOpen={setNotifSettingsOpen}
+              refreshing={refreshing}
+              handleRefresh={handleManualRefresh}
+              handleSignOut={handleLogout}
+            />
+          )}
 
           <main className="max-w-xl mx-auto px-4 pt-5 space-y-6">
             <MainErrorBoundary resetKey={`${activeTab}-${goddessSubTab}`} onRetry={() => loadAllData(false)}>
@@ -3083,7 +3124,7 @@
                 </div>
               )}
 
-             {/* ACCUEIL CHIEN */}
+              {/* ACCUEIL CHIEN */}
               {!isGoddess && activeTab === 'home' && window.DogHomeSection && (
                 <window.DogHomeSection
                   currentUser={currentUser}
@@ -3151,7 +3192,7 @@
                 />
               )}
 
-             {/* ONGLET TÂCHES */}
+              {/* ONGLET TÂCHES */}
               {activeTab === 'tasks' && window.TasksSection && (
                 <window.TasksSection
                   isGoddess={isGoddess}
@@ -3194,9 +3235,9 @@
                   loadAllData={loadAllData}
                 />
               )}
-                
+
               {/* ONGLET RÉCOMPENSES */}
-             {activeTab === 'rewards' && window.RewardsSection && (
+              {activeTab === 'rewards' && window.RewardsSection && (
                 <window.RewardsSection
                   isGoddess={isGoddess}
                   goddessId={goddessId}
@@ -3225,7 +3266,7 @@
                 />
               )}
 
-             {/* ONGLET ROUE / PUNITIONS */}
+              {/* ONGLET ROUE / PUNITIONS */}
               {activeTab === 'wheel' && window.WheelSection && (
                 <window.WheelSection
                   isGoddess={isGoddess}
@@ -3262,7 +3303,7 @@
                 />
               )}
 
-             {/* ONGLET ESPACE DÉESSE */}
+              {/* ONGLET ESPACE DÉESSE */}
               {activeTab === 'goddess_space' && window.GoddessSection && (
                 <window.GoddessSection
                   isGoddess={isGoddess}
@@ -3293,7 +3334,7 @@
                 />
               )}
 
-             {/* ONGLET COMPTABILITÉ / TRIBUTS */}
+              {/* ONGLET COMPTABILITÉ / TRIBUTS */}
               {(activeTab === 'accounting' || activeTab === 'payments') && window.ComptaSection && (
                 <window.ComptaSection
                   isGoddess={isGoddess}
@@ -3333,13 +3374,13 @@
           </main>
 
           {window.AppBottomNav && (
-  <window.AppBottomNav
-    navItems={tabs}
-    activeTab={activeTab}
-    setActiveTab={setActiveTab}
-    Icons={Icons}
-  />
-)}
+            <window.AppBottomNav
+              navItems={tabs}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              Icons={Icons}
+            />
+          )}
         </div>
       );
     }
