@@ -148,6 +148,35 @@
               <span className="truncate">Ajouter récompense</span>
             </button>
           </section>
+           {/* [MODALE DÉESSE] Ajouter une récompense */}
+          {showAddRewardModal && (
+            <div
+              className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+              onClick={() => !busyAddReward && setShowAddRewardModal(false)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                className="w-full max-w-md p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-editorial font-bold text-xl flex items-center gap-2">
+                    {AwardIcon ? (
+                      <AwardIcon className="w-5 h-5 text-[#e5c158] shrink-0" />
+                    ) : null}
+                    Ajouter une récompense
+                  </h3>
+                  <button
+                    type="button"
+                    disabled={busyAddReward}
+                    onClick={() => setShowAddRewardModal(false)}
+                    className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
+                  >
+                    Fermer
+                  </button>
+                </div>
+
 
           {/* [MODALE DÉESSE] Retirer des points + boutons rapides */}
           {showDeductModal && (
@@ -297,36 +326,7 @@
               </div>
             </div>
           )}
-
-          {/* [MODALE DÉESSE] Ajouter une récompense */}
-          {showAddRewardModal && (
-            <div
-              className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-              onClick={() => !busyAddReward && setShowAddRewardModal(false)}
-            >
-              <div
-                role="dialog"
-                aria-modal="true"
-                className="w-full max-w-md p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-3 shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-editorial font-bold text-xl flex items-center gap-2">
-                    {AwardIcon ? (
-                      <AwardIcon className="w-5 h-5 text-[#e5c158] shrink-0" />
-                    ) : null}
-                    Ajouter une récompense
-                  </h3>
-                  <button
-                    type="button"
-                    disabled={busyAddReward}
-                    onClick={() => setShowAddRewardModal(false)}
-                    className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
-                  >
-                    Fermer
-                  </button>
-                </div>
-
+          
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
