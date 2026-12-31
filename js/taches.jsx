@@ -121,6 +121,8 @@
     visibleRandomTasks = [],
     renderRandomTaskCard,
     filteredGoddessTasks = [],
+    allGoddessTasks,
+    goddessTasks,
     historyGoddessTasks = [],
     activeDogTasks = [],
     historyDogTasks = [],
@@ -156,20 +158,67 @@
     const todayKey = useMemo(() => getParisDateKey(), []);
     const safeToast = (msg) => { if (typeof showToast === 'function') showToast(msg); };
 
+   const [lastUnfilteredCounts, setLastUnfilteredCounts] = useState(null);
+
     const taskCounts = useMemo(() => {
-      const list = Array.isArray(filteredGoddessTasks) ? filteredGoddessTasks : [];
+      const sourceList = Array.isArray(allGoddessTasks)
+        ? allGoddessTasks
+        : Array.isArray(goddessTasks)
+        ? goddessTasks
+        : Array.isArray(filteredGoddessTasks)
+        ? filteredGoddessTasks
+        : [];
+
+      const scopedList =
+        taskDogFilter && taskDogFilter !== 'all'
+          ? sourceList.filter(
+              (inst) =>
+                String(inst?.dog_id || inst?.assigned_dog_id || '') ===
+                String(taskDogFilter)
+            )
+          : sourceList;
+
       let submitted = 0;
       let missed = 0;
       let todo = 0;
-      for (const inst of list) {
-        const st = String(inst?.status || '').toLowerCase();
-        if (st === 'submitted' || st === 'pending_validation') submitted += 1;
-        else if (st === 'missed' || st === 'rejected' || inst?.is_overdue || (inst?.date_label && inst.date_label < todayKey && st === 'pending')) missed += 1;
-        else if (st === 'pending') todo += 1;
-      }
-      return { submitted, missed, todo, total: list.length };
-    }, [filteredGoddessTasks, todayKey]);
 
+      for (const inst of scopedList) {
+        const st = String(inst?.status || '').toLowerCase();
+        const dateLabel = String(inst?.date_label || '').slice(0, 10);
+        const isPastPending = Boolean(
+          dateLabel && todayKey && dateLabel < todayKey && st === 'pending'
+        );
+
+        if (st === 'submitted' || st === 'pending_validation') {
+          submitted += 1;
+        } else if (
+          st === 'missed' ||
+          st === 'rejected' ||
+          inst?.is_overdue ||
+          isPastPending
+        ) {
+          missed += 1;
+        } else if (st === 'pending') {
+          todo += 1;
+        }
+      }
+
+      return { submitted, missed, todo, total: scopedList.length };
+    }, [allGoddessTasks, goddessTasks, filteredGoddessTasks, taskDogFilter, todayKey]);
+
+    useEffect(() => {
+      if (taskStatusFilter === 'all') {
+        setLastUnfilteredCounts(taskCounts);
+      }
+    }, [taskStatusFilter, taskCounts]);
+
+    const displayCounts =
+      taskStatusFilter !== 'all' &&
+      !Array.isArray(allGoddessTasks) &&
+      !Array.isArray(goddessTasks) &&
+      lastUnfilteredCounts
+        ? lastUnfilteredCounts
+        : taskCounts;
     const openSurpriseModal = () => {
       const preferredDogId =
         (ruleFilterDog && ruleFilterDog !== 'all' ? ruleFilterDog : null) ||
@@ -502,7 +551,7 @@
             }`}
           >
             <div className="text-[10px] uppercase text-[#9e947f]">Preuves</div>
-            <div className="text-lg font-extrabold text-amber-300 tabular-nums">{taskCounts.submitted}</div>
+            <div className="text-lg font-extrabold text-amber-300 tabular-nums">{displayCounts.submitted}</div>
           </button>
           <button
             type="button"
@@ -512,7 +561,7 @@
             }`}
           >
             <div className="text-[10px] uppercase text-[#9e947f]">Retards</div>
-            <div className="text-lg font-extrabold text-rose-300 tabular-nums">{taskCounts.missed}</div>
+            <div className="text-lg font-extrabold text-rose-300 tabular-nums">{displayCounts.missed}</div>
           </button>
           <button
             type="button"
@@ -522,7 +571,7 @@
             }`}
           >
             <div className="text-[10px] uppercase text-[#9e947f]">À faire</div>
-            <div className="text-lg font-extrabold text-[#e7c86b] tabular-nums">{taskCounts.todo}</div>
+            <div className="text-lg font-extrabold text-[#e7c86b] tabular-nums">{displayCounts.todo}</div>         
           </button>
         </section>
 
@@ -565,7 +614,7 @@
               >
                 <option value="all">Tous statuts</option>
                 <option value="todo">À faire</option>
-                <option value="submitted">Preuves ({taskCounts.submitted})</option>
+                <option value="submitted">Preuves ({displayCounts.submitted})</option>
                 <option value="missed">Retards / Échec</option>
                 <option value="validated">Validées</option>
               </select>
