@@ -2795,7 +2795,6 @@ const removeProofIfUnused = async (sbClient, proofPath, excludeId, kind, allTask
                   </div>
                 </div>
               ) : (
-               ) : (
                 <div className="space-y-2">
                   <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
                   <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
