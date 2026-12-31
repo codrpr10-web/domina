@@ -203,13 +203,18 @@
             <button
               type="button"
               onClick={() => setGoddessPanel('presets')}
-              className={`py-2 rounded-xl transition ${
+              className={`py-2 rounded-xl transition flex items-center justify-center gap-1.5 ${
                 goddessPanel === 'presets'
                   ? 'gold-btn'
                   : 'text-[#b8afa0] hover:text-[#f7f3e8]'
               }`}
             >
-              Punitions ({presets.length})
+              <span>Punitions ({presets.length})</span>
+              {dogDoneCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-extrabold">
+                  ●{dogDoneCount}
+                </span>
+              )}
             </button>
           </div>
 
