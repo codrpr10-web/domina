@@ -385,6 +385,25 @@
       const [draftProofs, setDraftProofs] = useState({});
       const [taskBusyMap, setTaskBusyMap] = useState({});
       const [taskErrorMap, setTaskErrorMap] = useState({});
+      // [MODIF VERDICT] Garde brièvement visible le verdict d'une tâche avant retrait
+const [recentTaskVerdicts, setRecentTaskVerdicts] = useState({});
+const recentVerdictTimersRef = useRef({});
+
+const flashTaskVerdict = (taskId, verdict, durationMs = 1800) => {
+  if (!taskId) return;
+  setRecentTaskVerdicts((prev) => ({ ...prev, [taskId]: verdict }));
+  if (recentVerdictTimersRef.current[taskId]) {
+    clearTimeout(recentVerdictTimersRef.current[taskId]);
+  }
+  recentVerdictTimersRef.current[taskId] = setTimeout(() => {
+    setRecentTaskVerdicts((prev) => {
+      const next = { ...prev };
+      delete next[taskId];
+      return next;
+    });
+    delete recentVerdictTimersRef.current[taskId];
+  }, durationMs);
+};
       const [resolvedTaskIds, setResolvedTaskIds] = useState(() => {
         try {
           return JSON.parse(localStorage.getItem('regence_resolved_missed_v1') || '[]');
@@ -2531,6 +2550,7 @@
             const ok = await updateTableStatus();
             if (!ok) return;
             markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
+           if (!isRandom) flashTaskVerdict(inst.id, nextStatus);
             await sb.from('notifications').update({ is_read: true }).eq('target_user_id', goddessId).eq('is_read', false).ilike('message', `%${inst.title_snapshot}%`);
             notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de ne rien faire.`, 'punishment', `pen-none-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
             showToast('Choix enregistré : aucune punition.');
@@ -2544,6 +2564,7 @@
             const ok = await updateTableStatus();
             if (!ok) return;
             markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
+           if (!isRandom) flashTaskVerdict(inst.id, nextStatus);
             await sb.from('punishment_logs').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_name: 'Prédéfinie', result: clean, reason: reasonFull, date_label: todayIso(), status: 'pending' });
             notify(inst.dog_id, `${reasonFull} — la Déesse a choisi une punition prédéfinie : ${clean}.`, 'punishment', `pen-pre-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
             setPenaltyModal(null);
@@ -2650,6 +2671,7 @@
             await removeProofIfUnused(sb, inst.proof_path, inst.id, 'task', taskInstances, randomTaskInstances);
           }
           setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, status: 'validated', proof_path: null, signedUrl: null } : t)));
+            flashTaskVerdict(inst.id, 'validated');
           if (data?.already_done) {
             showToast('Preuve déjà validée.');
           } else {
@@ -3295,6 +3317,7 @@
                   pendingPaymentsCount={pendingPaymentsCount}
                   taskBusyMap={taskBusyMap}
                   taskErrorMap={taskErrorMap}
+                    recentTaskVerdicts={recentTaskVerdicts}
                   openProofLightbox={openProofLightbox}
                   openPenaltyModal={openPenaltyModal}
                   handleValidateTaskProof={handleValidateTaskProof}
