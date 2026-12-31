@@ -385,26 +385,35 @@
       const [draftProofs, setDraftProofs] = useState({});
       const [taskBusyMap, setTaskBusyMap] = useState({});
       const [taskErrorMap, setTaskErrorMap] = useState({});
-      // [MODIF VERDICT] Garde brièvement visible le verdict d'une tâche avant retrait
-const [recentTaskVerdicts, setRecentTaskVerdicts] = useState({});
-const recentVerdictTimersRef = useRef({});
 
-const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
-  if (!taskId) return;
-  const entry = { verdict, title: title || '' };
-  setRecentTaskVerdicts((prev) => ({ ...prev, [taskId]: entry }));
-  if (recentVerdictTimersRef.current[taskId]) {
-    clearTimeout(recentVerdictTimersRef.current[taskId]);
-  }
-  recentVerdictTimersRef.current[taskId] = setTimeout(() => {
-    setRecentTaskVerdicts((prev) => {
-      const next = { ...prev };
-      delete next[taskId];
-      return next;
-    });
-    delete recentVerdictTimersRef.current[taskId];
-  }, durationMs);
-};
+      // [MODIF VERDICT] Garde brièvement visible le verdict + titre d'une tâche avant retrait
+      const [recentTaskVerdicts, setRecentTaskVerdicts] = useState({});
+      const recentVerdictTimersRef = useRef({});
+
+      const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
+        if (!taskId) return;
+        const entry = { verdict, title: title || '' };
+        setRecentTaskVerdicts((prev) => ({ ...prev, [taskId]: entry }));
+        if (recentVerdictTimersRef.current[taskId]) {
+          clearTimeout(recentVerdictTimersRef.current[taskId]);
+        }
+        recentVerdictTimersRef.current[taskId] = setTimeout(() => {
+          setRecentTaskVerdicts((prev) => {
+            const next = { ...prev };
+            delete next[taskId];
+            return next;
+          });
+          delete recentVerdictTimersRef.current[taskId];
+        }, durationMs);
+      };
+
+      useEffect(() => {
+        return () => {
+          Object.values(recentVerdictTimersRef.current).forEach((t) => clearTimeout(t));
+          recentVerdictTimersRef.current = {};
+        };
+      }, []);
+
       const [resolvedTaskIds, setResolvedTaskIds] = useState(() => {
         try {
           return JSON.parse(localStorage.getItem('regence_resolved_missed_v1') || '[]');
@@ -548,7 +557,6 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
       const goddessId = isGoddess ? currentUser?.id : currentUser?.linked_goddess_id;
       const safeAddedBy = isGoddess ? 'goddess' : 'dog';
 
-      // [NOTIFS] Archivage des notifications lues
       const handleArchiveReadNotifications = async (options = {}) => {
         const { olderThanDays = null } = options || {};
         if (!currentUser?.id || !sb || isArchivingNotifs) return;
@@ -606,7 +614,6 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
         }
       };
 
-      // [ORDRES SURPRISES] Creation de regle avec frequence (anti-doublon: creatingRandomRule)
       const handleCreateRandomTaskRule = async (e) => {
         e?.preventDefault?.();
         if (!currentUser?.id || !sb || creatingRandomRule) return false;
@@ -672,7 +679,6 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
         }
       };
 
-      // [ORDRES SURPRISES] Evaluation auto & declenchement manuel (anti-doublon: evaluatingRandom)
       const evaluateRandomTasks = async ({ forceTriggerRuleId = null } = {}) => {
         if (!sb || !currentUser?.id || evaluatingRandom) return;
         setEvaluatingRandom(true);
@@ -764,7 +770,6 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
         }
       };
 
-      // [ORDRES SURPRISES] Soumission chien (anti-doublon: randomProofUploading)
       const handleSubmitRandomTask = async (inst, file = null) => {
         if (!sb || !inst || randomProofUploading === inst.id) return;
         if (inst.require_proof && !file) {
@@ -840,7 +845,6 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
         });
       };
 
-      // [ORDRES SURPRISES] Validation goddess (anti-doublon: busyRandomActionId)
       const handleValidateRandomInstance = async (inst, decision = 'validated') => {
         if (!sb || !inst || busyRandomActionId === inst.id) return;
         if (decision === 'refused' || decision === 'rejected') {
@@ -862,6 +866,9 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
           setRandomTaskInstances((prev) =>
             prev.map((r) => (r.id === inst.id ? { ...r, status: decision, proof_url: nextProofUrl } : r))
           );
+          if (decision === 'validated') {
+            flashTaskVerdict(`rnd_${inst.id}`, 'validated', 1800, inst.title);
+          }
           if (decision === 'validated' && Number(inst.points_reward) > 0) {
             const dog = myDogs.find((d) => d.id === inst.dog_id);
             if (dog) {
@@ -2514,7 +2521,6 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
         setPenaltyModal({ inst, kind, reasonLabel: kind === 'reject' ? 'Validation refusée' : `Tâche non réalisée à temps (${inst.date_label})`, showPresetInput: false, presetText: '' });
       };
 
-      // [ANTI-DOUBLON] Execution choix de sanction (verrou: penaltyBusy)
       const executePenaltyChoice = async (choice, customPresetText = '') => {
         if (!penaltyModal || penaltyBusy) return;
         setPenaltyBusy(true);
@@ -2551,7 +2557,7 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
             const ok = await updateTableStatus();
             if (!ok) return;
             markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-            if (!isRandom) flashTaskVerdict(inst.id, nextStatus, 1800, inst.title_snapshot || inst.title);           
+            flashTaskVerdict(isRandom ? `rnd_${inst.id}` : inst.id, nextStatus, 1800, inst.title_snapshot || inst.title);
             await sb.from('notifications').update({ is_read: true }).eq('target_user_id', goddessId).eq('is_read', false).ilike('message', `%${inst.title_snapshot}%`);
             notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de ne rien faire.`, 'punishment', `pen-none-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
             showToast('Choix enregistré : aucune punition.');
@@ -2565,7 +2571,7 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
             const ok = await updateTableStatus();
             if (!ok) return;
             markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-           if (!isRandom) flashTaskVerdict(inst.id, nextStatus, 1800, inst.title_snapshot || inst.title);
+            flashTaskVerdict(isRandom ? `rnd_${inst.id}` : inst.id, nextStatus, 1800, inst.title_snapshot || inst.title);
             await sb.from('punishment_logs').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_name: 'Prédéfinie', result: clean, reason: reasonFull, date_label: todayIso(), status: 'pending' });
             notify(inst.dog_id, `${reasonFull} — la Déesse a choisi une punition prédéfinie : ${clean}.`, 'punishment', `pen-pre-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
             setPenaltyModal(null);
@@ -2672,7 +2678,7 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
             await removeProofIfUnused(sb, inst.proof_path, inst.id, 'task', taskInstances, randomTaskInstances);
           }
           setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, status: 'validated', proof_path: null, signedUrl: null } : t)));
-           flashTaskVerdict(inst.id, 'validated', 1800, inst.title_snapshot);
+          flashTaskVerdict(inst.id, 'validated', 1800, inst.title_snapshot);
           if (data?.already_done) {
             showToast('Preuve déjà validée.');
           } else {
@@ -2686,7 +2692,6 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
         }
       };
 
-      // [RECOMPENSES] Garde-fou currentUser + RPC
       const handleBuyReward = async (r) => {
         if (!currentUser || !r) return;
         if ((currentUser.points || 0) < r.cost) return showToast('Points insuffisants !');
@@ -2735,24 +2740,27 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800, title = '') => {
         const needsDecision = isMissedChoicePending(inst) || (inst.status === 'pending' && isTaskPastDeadline(inst));
         const badge = needsDecision ? 'bg-rose-950/70 text-rose-200' : ({ pending: 'bg-[#18181d] text-[#c7bea9]', submitted: 'bg-amber-950/70 text-amber-300', validated: 'bg-emerald-950/70 text-emerald-300', rejected: 'bg-rose-950/70 text-rose-200', missed: 'bg-[#18181d] text-[#9e947f]' }[inst.status]);
         const isValidating = taskBusyMap[inst.id] === 'validating';
-          // [MODIF VERDICT] Affiche brièvement Validée / Refusée avant disparition de la carte
-const recentVerdict = inst && recentTaskVerdicts ? recentTaskVerdicts[inst.id] : null;
-if (recentVerdict) {
-  const isOk = recentVerdict === 'validated';
-  return (
-    <div
-      key={`task_done_${inst.id}`}
-      className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
-        isOk
-          ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
-          : 'bg-rose-950/60 border-rose-800/50 text-rose-200'
-      }`}
-    >
-      <span className="truncate">{inst.title || 'Tâche'}</span>
-      <span className="shrink-0">{isOk ? 'Validée ✓' : 'Refusée'}</span>
-    </div>
-  );
-}
+
+        const rawVerdict = inst && recentTaskVerdicts ? recentTaskVerdicts[inst.id] : null;
+        const recentVerdict = typeof rawVerdict === 'string' ? rawVerdict : rawVerdict?.verdict;
+        if (recentVerdict) {
+          const isOk = recentVerdict === 'validated';
+          const verdictTitle = (typeof rawVerdict === 'object' && rawVerdict?.title) || inst.title_snapshot || inst.title || 'Tâche';
+          return (
+            <div
+              key={`task_done_${inst.id}`}
+              className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                isOk
+                  ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+                  : 'bg-rose-950/60 border-rose-800/50 text-rose-200'
+              }`}
+            >
+              <span className="truncate">{verdictTitle}</span>
+              <span className="shrink-0">{isOk ? 'Validée ✓' : 'Refusée'}</span>
+            </div>
+          );
+        }
+
         const pendingDaysCount = isHistory ? 0 : scopedAllTasks.filter((t) =>
           t.dog_id === inst.dog_id &&
           t.template_id === inst.template_id &&
@@ -2799,7 +2807,7 @@ if (recentVerdict) {
         );
       };
 
-     const renderDogTaskCard = (inst, isHistory = false) => {
+      const renderDogTaskCard = (inst, isHistory = false) => {
         const expiredNextDay = isTaskExpiredNextDay(inst);
         const pastDue = !expiredNextDay && isTaskPastDeadline(inst);
         const isUploading = taskBusyMap[inst.id] === 'uploading';
@@ -2882,8 +2890,7 @@ if (recentVerdict) {
         );
       };
 
-      // [ORDRES SURPRISES] Carte avec anti-doublon (busyRandomActionId / penaltyBusy / isUploading)
-     const renderRandomTaskCard = ({ inst, pendingCount = 0 }) => {
+      const renderRandomTaskCard = ({ inst, pendingCount = 0 }) => {
         const dog = myDogs.find((u) => u.id === inst.dog_id);
         const isExpired = inst.status === 'expired' || (inst.status === 'active' && new Date(inst.expires_at).getTime() <= nowMs);
         const needsDecision = isGoddess && isExpired && !resolvedTaskIds.includes(`rnd_${inst.id}`);
@@ -3277,7 +3284,7 @@ if (recentVerdict) {
 
           <main className="max-w-xl mx-auto px-4 pt-5 space-y-6">
             <MainErrorBoundary resetKey={`${activeTab}-${goddessSubTab}`} onRetry={() => loadAllData(false)}>
-             {activeTab !== 'tasks' && renderDogRandomBanner()}
+              {activeTab !== 'tasks' && renderDogRandomBanner()}
               {!isGoddess && pendingPunishmentsToValidate.length > 0 && activeTab !== 'home' && (
                 <div className="p-4 rounded-2xl bg-[#191309] border border-[#d4af37]/60 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0"><div className="w-10 h-10 rounded-xl bg-[#2a1f0b] flex items-center justify-center shrink-0"><Icons.Shield className="w-5 h-5 text-[#e7c86b]" /></div><div className="min-w-0"><div className="font-bold text-sm text-[#f7f3e8] tabular-nums">{pendingPunishmentsToValidate.length} punition(s) sur votre profil</div><div className="text-xs text-[#c7bea9] truncate">{pendingPunishmentsToValidate[0].result}</div></div></div>
@@ -3336,7 +3343,7 @@ if (recentVerdict) {
                   pendingPaymentsCount={pendingPaymentsCount}
                   taskBusyMap={taskBusyMap}
                   taskErrorMap={taskErrorMap}
-                    recentTaskVerdicts={recentTaskVerdicts}
+                  recentTaskVerdicts={recentTaskVerdicts}
                   openProofLightbox={openProofLightbox}
                   openPenaltyModal={openPenaltyModal}
                   handleValidateTaskProof={handleValidateTaskProof}
