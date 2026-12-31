@@ -59,6 +59,10 @@
       : [];
     const redemptionsList = Array.isArray(pendingRedemptions) ? pendingRedemptions : [];
 
+    // [MODIF QUEUE] Verrous locaux anti-double clic par item
+    const [busyActionKey, setBusyActionKey] = React.useState(null);
+    const nowMs = Date.now();
+
     const safeToast = (msg) => {
       if (typeof showToast === 'function') showToast(msg);
     };
@@ -76,6 +80,16 @@
       if (typeof loadAllData === 'function') loadAllData(false);
     };
 
+    const runItemAction = async (key, fn) => {
+      if (!key || busyActionKey === key) return;
+      setBusyActionKey(key);
+      try {
+        await fn();
+      } finally {
+        setBusyActionKey((prev) => (prev === key ? null : prev));
+      }
+    };
+
     const renderHeader = (icon, iconClass, title, count) => {
       if (SectionHeader) {
         return (
@@ -88,10 +102,12 @@
         );
       }
       return (
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">
-          {title}
-          {typeof count === 'number' ? ` (${count})` : ''}
-        </h3>
+        <div className="flex items-center justify-between gap-2 border-t border-[#2c2518]/70 pt-3">
+          <h3 className="text-sm font-bold text-[#f7f3e8]">{title}</h3>
+          {typeof count === 'number' && (
+            <span className="text-xs text-[#9e947f] tabular-nums">{count}</span>
+          )}
+        </div>
       );
     };
 
@@ -101,45 +117,45 @@
     const UsersIcon = Icons && Icons.Users ? Icons.Users : null;
     const UserMinusIcon = Icons && Icons.UserMinus ? Icons.UserMinus : null;
 
+    // [MODIF QUEUE] Pastilles de type adoucies pour éviter la surcharge visuelle
     const typeBadgeMap = {
       missed: {
         label: 'Hors délai',
-        cls: 'bg-rose-950/80 border-rose-700/50 text-rose-200',
+        cls: 'bg-rose-950/60 border-rose-800/40 text-rose-200',
       },
       surprise: {
         label: 'Surprise',
-        cls: 'bg-amber-950/80 border-amber-600/50 text-amber-200',
+        cls: 'bg-[#1f190c] border-[#d4af37]/35 text-[#e7c86b]',
       },
       proof: {
         label: 'Preuve',
-        cls: 'bg-sky-950/80 border-sky-700/50 text-sky-200',
+        cls: 'bg-sky-950/50 border-sky-800/40 text-sky-200',
       },
       punishment: {
         label: 'Punition',
-        cls: 'bg-rose-950/60 border-rose-800/50 text-rose-300',
+        cls: 'bg-rose-950/50 border-rose-800/40 text-rose-300',
       },
       reward: {
         label: 'Achat',
-        cls: 'bg-[#1f190c] border-[#d4af37]/50 text-[#e7c86b]',
+        cls: 'bg-[#1a160e] border-[#3d321c] text-[#d8be72]',
       },
       payment: {
         label: 'Paiement',
-        cls: 'bg-emerald-950/70 border-emerald-700/50 text-emerald-200',
+        cls: 'bg-emerald-950/50 border-emerald-800/40 text-emerald-200',
       },
     };
 
-    const nowMs = Date.now();
-
     return (
       <div className="space-y-6">
-        <div className="p-5 rounded-3xl bg-gradient-to-br from-[#261d09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/50 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
+        {/* [MODIF HERO] */}
+        <div className="p-5 rounded-3xl bg-gradient-to-br from-[#221a09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/40 space-y-3 shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
           <div className="text-[10px] uppercase tracking-[0.24em] text-[#d4af37] font-bold">
             Accueil • Salon Déesse
           </div>
           <h1 className="font-editorial text-3xl font-bold tracking-wide gold-text">
             Bienvenue, {currentUser && currentUser.username}
           </h1>
-          <p className="text-xs text-[#b8afa0]">{dogs.length} chien(s) lié(s)</p>
+          <p className="text-xs text-[#b8afa0] tabular-nums">{dogs.length} chien(s) lié(s)</p>
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
@@ -158,6 +174,7 @@
           </div>
         </div>
 
+        {/* [MODIF KPIS] */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">
@@ -191,6 +208,7 @@
           </div>
         </div>
 
+        {/* [MODIF QUEUE] */}
         <section className="space-y-3">
           {renderHeader(
             AlertIcon,
@@ -242,6 +260,7 @@
                   item.kind === 'proof' &&
                   item.raw &&
                   taskBusyMap[item.raw.id] === 'validating';
+                const isItemBusy = busyActionKey === item.id || isValidating;
 
                 const isSurpriseExpired =
                   item.kind === 'surprise' &&
@@ -255,23 +274,21 @@
                     key={item.id}
                     className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                          <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${typeBadge.cls}`}
-                          >
-                            {typeBadge.label}
-                          </span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold">
-                            {item.dogName}
-                          </span>
-                        </div>
-                        <div className="font-bold text-sm text-[#f7f3e8] truncate">
-                          {item.title}
-                        </div>
-                        <div className="text-xs text-[#9e947f] mt-0.5">{item.subtitle}</div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${typeBadge.cls}`}
+                        >
+                          {typeBadge.label}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#18181d] border border-[#2c2518] text-[#c7bea9] font-semibold">
+                          {item.dogName}
+                        </span>
                       </div>
+                      <div className="font-bold text-sm text-[#f7f3e8] truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-xs text-[#9e947f] mt-0.5 tabular-nums">{item.subtitle}</div>
                     </div>
 
                     {item.kind === 'proof' && item.raw && item.raw.proof_path && (
@@ -291,12 +308,13 @@
                       </div>
                     )}
 
-                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#2c2518]">
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#2c2518]/80">
                       {item.kind === 'missed' && (
                         <button
                           type="button"
+                          disabled={isItemBusy}
                           onClick={() => openPenaltyModal && openPenaltyModal(item.raw, 'missed')}
-                          className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold"
+                          className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                         >
                           Choisir sanction
                         </button>
@@ -306,21 +324,26 @@
                         <>
                           <button
                             type="button"
+                            disabled={isItemBusy}
                             onClick={() =>
-                              handleValidateRandomInstance &&
-                              handleValidateRandomInstance(item.raw, 'validated')
+                              runItemAction(item.id, async () => {
+                                if (handleValidateRandomInstance) {
+                                  await handleValidateRandomInstance(item.raw, 'validated');
+                                }
+                              })
                             }
-                            className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
                           >
-                            Valider
+                            {isItemBusy ? 'En cours…' : 'Valider'}
                           </button>
                           <button
                             type="button"
+                            disabled={isItemBusy}
                             onClick={() =>
                               openRandomPenaltyModal &&
                               openRandomPenaltyModal(item.raw, 'reject')
                             }
-                            className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
+                            className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
                           >
                             Refuser
                           </button>
@@ -330,11 +353,12 @@
                       {isSurpriseExpired && (
                         <button
                           type="button"
+                          disabled={isItemBusy}
                           onClick={() =>
                             openRandomPenaltyModal &&
                             openRandomPenaltyModal(item.raw, 'expired')
                           }
-                          className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold"
+                          className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                         >
                           Choisir sanction
                         </button>
@@ -344,7 +368,7 @@
                         <>
                           <button
                             type="button"
-                            disabled={isValidating}
+                            disabled={isItemBusy}
                             onClick={() =>
                               handleValidateTaskProof && handleValidateTaskProof(item.raw)
                             }
@@ -354,7 +378,7 @@
                           </button>
                           <button
                             type="button"
-                            disabled={isValidating}
+                            disabled={isItemBusy}
                             onClick={() => openPenaltyModal && openPenaltyModal(item.raw, 'reject')}
                             className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
                           >
@@ -366,27 +390,30 @@
                       {item.kind === 'punishment' && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            if (!sb || typeof runSb !== 'function') return;
-                            const ok = await runSb(
-                              sb
-                                .from('punishment_logs')
-                                .update({ status: 'validated' })
-                                .eq('id', item.raw.id),
-                              'Punition validée !'
-                            );
-                            if (!ok) return;
-                            safeNotify(
-                              item.raw.dog_id,
-                              `Punition "${item.raw.result}" validée par la Déesse.`,
-                              'punishment',
-                              `pun-val-${item.raw.id}`
-                            );
-                            safeReload();
-                          }}
-                          className="px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
+                          disabled={isItemBusy}
+                          onClick={() =>
+                            runItemAction(item.id, async () => {
+                              if (!sb || typeof runSb !== 'function') return;
+                              const ok = await runSb(
+                                sb
+                                  .from('punishment_logs')
+                                  .update({ status: 'validated' })
+                                  .eq('id', item.raw.id),
+                                'Punition validée !'
+                              );
+                              if (!ok) return;
+                              safeNotify(
+                                item.raw.dog_id,
+                                `Punition "${item.raw.result}" validée par la Déesse.`,
+                                'punishment',
+                                `pun-val-${item.raw.id}`
+                              );
+                              safeReload();
+                            })
+                          }
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
                         >
-                          Valider
+                          {isItemBusy ? 'En cours…' : 'Valider'}
                         </button>
                       )}
 
@@ -394,46 +421,52 @@
                         <>
                           <button
                             type="button"
-                            onClick={async () => {
-                              if (!sb || typeof runSb !== 'function') return;
-                              const ok = await runSb(
-                                sb
-                                  .from('reward_redemptions')
-                                  .update({ status: 'approved' })
-                                  .eq('id', item.raw.id),
-                                'Validée !'
-                              );
-                              if (!ok) return;
-                              safeNotify(
-                                item.raw.dog_id,
-                                `Récompense "${item.raw.reward_title}" validée !`,
-                                'reward',
-                                `rew-app-${item.raw.id}`
-                              );
-                              safeReload();
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
+                            disabled={isItemBusy}
+                            onClick={() =>
+                              runItemAction(item.id, async () => {
+                                if (!sb || typeof runSb !== 'function') return;
+                                const ok = await runSb(
+                                  sb
+                                    .from('reward_redemptions')
+                                    .update({ status: 'approved' })
+                                    .eq('id', item.raw.id),
+                                  'Validée !'
+                                );
+                                if (!ok) return;
+                                safeNotify(
+                                  item.raw.dog_id,
+                                  `Récompense "${item.raw.reward_title}" validée !`,
+                                  'reward',
+                                  `rew-app-${item.raw.id}`
+                                );
+                                safeReload();
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
                           >
-                            Valider
+                            {isItemBusy ? 'En cours…' : 'Valider'}
                           </button>
                           <button
                             type="button"
-                            onClick={async () => {
-                              if (!sb) return;
-                              const { error } = await sb.rpc('reject_redemption', {
-                                p_redemption_id: item.raw.id,
-                              });
-                              if (error) return safeToast('Erreur : ' + error.message);
-                              safeToast('Refusée et remboursée.');
-                              safeNotify(
-                                item.raw.dog_id,
-                                `Récompense "${item.raw.reward_title}" refusée (remboursée).`,
-                                'reward',
-                                `rew-rej-${item.raw.id}`
-                              );
-                              safeReload();
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
+                            disabled={isItemBusy}
+                            onClick={() =>
+                              runItemAction(item.id, async () => {
+                                if (!sb) return;
+                                const { error } = await sb.rpc('reject_redemption', {
+                                  p_redemption_id: item.raw.id,
+                                });
+                                if (error) return safeToast('Erreur : ' + error.message);
+                                safeToast('Refusée et remboursée.');
+                                safeNotify(
+                                  item.raw.dog_id,
+                                  `Récompense "${item.raw.reward_title}" refusée (remboursée).`,
+                                  'reward',
+                                  `rew-rej-${item.raw.id}`
+                                );
+                                safeReload();
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
                           >
                             Refuser
                           </button>
@@ -444,53 +477,59 @@
                         <>
                           <button
                             type="button"
-                            onClick={async () => {
-                              if (!sb || typeof runSb !== 'function') return;
-                              const ok = await runSb(
-                                sb
-                                  .from('payments')
-                                  .update({ status: 'validated' })
-                                  .eq('id', item.raw.id),
-                                'Validé !'
-                              );
-                              if (!ok) return;
-                              if (item.raw.dog_id) {
-                                safeNotify(
-                                  item.raw.dog_id,
-                                  `Paiement de ${item.raw.amount} € validé !`,
-                                  'payment',
-                                  `pay-val-${item.raw.id}`
+                            disabled={isItemBusy}
+                            onClick={() =>
+                              runItemAction(item.id, async () => {
+                                if (!sb || typeof runSb !== 'function') return;
+                                const ok = await runSb(
+                                  sb
+                                    .from('payments')
+                                    .update({ status: 'validated' })
+                                    .eq('id', item.raw.id),
+                                  'Validé !'
                                 );
-                              }
-                              safeReload();
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold"
+                                if (!ok) return;
+                                if (item.raw.dog_id) {
+                                  safeNotify(
+                                    item.raw.dog_id,
+                                    `Paiement de ${item.raw.amount} € validé !`,
+                                    'payment',
+                                    `pay-val-${item.raw.id}`
+                                  );
+                                }
+                                safeReload();
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
                           >
-                            Valider
+                            {isItemBusy ? 'En cours…' : 'Valider'}
                           </button>
                           <button
                             type="button"
-                            onClick={async () => {
-                              if (!sb || typeof runSb !== 'function') return;
-                              const ok = await runSb(
-                                sb
-                                  .from('payments')
-                                  .update({ status: 'rejected' })
-                                  .eq('id', item.raw.id),
-                                'Refusé.'
-                              );
-                              if (!ok) return;
-                              if (item.raw.dog_id) {
-                                safeNotify(
-                                  item.raw.dog_id,
-                                  `Paiement de ${item.raw.amount} € refusé.`,
-                                  'payment',
-                                  `pay-rej-${item.raw.id}`
+                            disabled={isItemBusy}
+                            onClick={() =>
+                              runItemAction(item.id, async () => {
+                                if (!sb || typeof runSb !== 'function') return;
+                                const ok = await runSb(
+                                  sb
+                                    .from('payments')
+                                    .update({ status: 'rejected' })
+                                    .eq('id', item.raw.id),
+                                  'Refusé.'
                                 );
-                              }
-                              safeReload();
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold"
+                                if (!ok) return;
+                                if (item.raw.dog_id) {
+                                  safeNotify(
+                                    item.raw.dog_id,
+                                    `Paiement de ${item.raw.amount} € refusé.`,
+                                    'payment',
+                                    `pay-rej-${item.raw.id}`
+                                  );
+                                }
+                                safeReload();
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-200 text-xs font-bold disabled:opacity-50"
                           >
                             Refuser
                           </button>
@@ -504,6 +543,7 @@
           )}
         </section>
 
+        {/* [MODIF SANCTIONS & DOGS] */}
         <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
