@@ -75,6 +75,7 @@
               </button>
             )}
 
+            {/* [MODIF CLOCHE] Badge adouci (moins agressif que gold-btn) + plafonné à 99+ */}
             <button
               type="button"
               onClick={() => setNotifOpen?.((o) => !o)}
@@ -83,7 +84,7 @@
             >
               {renderIcon(I.Bell, 'w-4 h-4')}
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full gold-btn text-[10px] font-black flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#241d10] text-[#e7c86b] border border-[#d4af37]/45 text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
                 </span>
               )}
@@ -126,7 +127,7 @@
     );
   }
 
- function AppBottomNav(props) {
+  function AppBottomNav(props) {
     const { navItems, activeTab, setActiveTab, Icons } = props || {};
     const I = Icons || window.Icons || {};
     const fallbackIcon = I.RefreshCw || I.Refresh || I.Home || null;
@@ -141,10 +142,11 @@
               fallbackIcon;
             const active = activeTab === item.id;
 
+            // [MODIF NAV] Même contraste adouci que la cloche pour éviter les pastilles dorées criardes
             const badgeClass =
               item.badgeTone === 'emerald'
-                ? 'bg-emerald-500 text-[#051b11] border border-emerald-300/70'
-                : 'gold-btn';
+                ? 'bg-emerald-950/90 text-emerald-300 border border-emerald-500/50'
+                : 'bg-[#241d10] text-[#e7c86b] border border-[#d4af37]/45';
 
             return (
               <button
