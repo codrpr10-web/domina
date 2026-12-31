@@ -94,6 +94,15 @@
     return [];
   }
 
+  function formatRuleFrequencyFallback(rule) {
+    const freq = rule?.frequency || 'daily';
+    if (freq === 'weekly') return 'Jours précis';
+    if (freq === 'interval') return `Tous les ${rule?.interval_days || rule?.intervalDays || 3}j`;
+    if (freq === 'monthly') return `Mensuel (le ${rule?.day_of_month || rule?.dayOfMonth || 18})`;
+    if (freq === 'once') return 'Une seule fois';
+    return 'Tous les jours';
+  }
+
   // ==================== COMPOSANT PRINCIPAL ====================
   const TasksSection = ({
     isGoddess,
@@ -174,6 +183,10 @@
         '';
       if (preferredDogId && typeof setRandomRuleForm === 'function') {
         setRandomRuleForm((prev) => ({
+          frequency: 'daily',
+          daysOfWeek: [],
+          intervalDays: 3,
+          dayOfMonth: 18,
           ...(prev || {}),
           dog_id: prev?.dog_id || preferredDogId,
         }));
@@ -436,6 +449,7 @@
 
     // ==================== VUE DÉESSE ====================
     const currentFreq = newTask?.frequency || 'daily';
+    const currentRuleFreq = randomRuleForm?.frequency || 'daily';
 
     return (
       <div className="space-y-6">
@@ -823,6 +837,98 @@
                     />
                   </div>
                 </div>
+
+                {/* [FRÉQUENCE ORDRES SURPRISES] Identique à la modale Créer une tâche */}
+                <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2">
+                  <label className="text-xs font-bold text-[#e7c86b] block">Fréquence</label>
+                  <select
+                    value={currentRuleFreq}
+                    onChange={(e) =>
+                      setRandomRuleForm?.((p) => ({ ...(p || {}), frequency: e.target.value }))
+                    }
+                    className="w-full bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                  >
+                    <option value="daily">Tous les jours</option>
+                    <option value="weekly">Jours précis de la semaine</option>
+                    <option value="interval">Tous les X jours</option>
+                    <option value="monthly">Une fois par mois</option>
+                    <option value="once">Une seule fois (aujourd&apos;hui)</option>
+                  </select>
+
+                  {currentRuleFreq === 'weekly' && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {daysOfWeek.map((d) => {
+                        const active = (randomRuleForm?.daysOfWeek || []).includes(d.id);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() =>
+                              setRandomRuleForm?.((p) => {
+                                const prev = p || {};
+                                const days = prev.daysOfWeek || [];
+                                return {
+                                  ...prev,
+                                  daysOfWeek: active
+                                    ? days.filter((x) => x !== d.id)
+                                    : [...days, d.id],
+                                };
+                              })
+                            }
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                              active
+                                ? 'gold-btn border-transparent'
+                                : 'bg-[#111114] border-[#2c2518] text-[#9e947f]'
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {currentRuleFreq === 'interval' && (
+                    <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
+                      <span>Tous les</span>
+                      <input
+                        type="number"
+                        min="2"
+                        max="90"
+                        value={randomRuleForm?.intervalDays ?? 3}
+                        onChange={(e) =>
+                          setRandomRuleForm?.((p) => ({
+                            ...(p || {}),
+                            intervalDays: e.target.value,
+                          }))
+                        }
+                        className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
+                      />
+                      <span>jours</span>
+                    </div>
+                  )}
+
+                  {currentRuleFreq === 'monthly' && (
+                    <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
+                      <span>Le</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="28"
+                        value={randomRuleForm?.dayOfMonth ?? 18}
+                        onChange={(e) =>
+                          setRandomRuleForm?.((p) => ({
+                            ...(p || {}),
+                            dayOfMonth: e.target.value,
+                          }))
+                        }
+                        className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
+                      />
+                      <span>de chaque mois</span>
+                    </div>
+                  )}
+                </div>
+
                 <label className="flex items-center gap-2 text-xs text-[#c7bea9]">
                   <input
                     type="checkbox"
@@ -872,6 +978,10 @@
                     const isTogglingPause =
                       busyPauseKey === `random_task_rules:${rule.id}:all` ||
                       busyPauseKey === `random_task_rules:${rule.id}:${rule.dog_id || 'all'}`;
+                    const ruleFreqLabel =
+                      typeof formatFrequency === 'function'
+                        ? formatFrequency(rule)
+                        : formatRuleFrequencyFallback(rule);
 
                     return (
                       <div
@@ -901,8 +1011,9 @@
                               )}
                             </div>
                             <div className="text-[11px] text-[#9e947f]">
-                              {dog?.username || 'Chien'} • {rule.window_start}-{rule.window_end} •{' '}
-                              {rule.duration_minutes}m • +{rule.points_reward} pts
+                              {dog?.username || 'Chien'} • {ruleFreqLabel} • {rule.window_start}-
+                              {rule.window_end} • {rule.duration_minutes}m • +{rule.points_reward}{' '}
+                              pts
                               {rule.require_proof ? ' • Photo' : ''}
                             </div>
                           </div>
