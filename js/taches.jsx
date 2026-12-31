@@ -1,7 +1,9 @@
 (() => {
+  // [REACT] Hooks locaux du composant tâches & ordres surprises
   const { useMemo, useState } = window.React || React;
 
   // ==================== HELPERS DATE & ETATS ====================
+  // [DATE] Clé YYYY-MM-DD alignée sur Europe/Paris pour éviter les décalages minuit
   function getParisDateKey(date = new Date()) {
     try {
       const parts = new Intl.DateTimeFormat('fr-CA', {
@@ -15,14 +17,14 @@
       const d = parts.find((p) => p.type === 'day')?.value;
       if (y && m && d) return `${y}-${m}-${d}`;
     } catch (_) {
-      // Repli local
+      // Repli local si Intl / fuseau indisponible
     }
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
       .toISOString()
       .slice(0, 10);
   }
 
-  // Calcule le statut affichable et si le chien peut encore soumettre
+  // [ÉTAT CHIEN] Calcule le badge affichable et si le chien peut encore soumettre une preuve
   function getDogTaskState(inst, todayKey) {
     const dateLabel = String(inst?.date_label || '').slice(0, 10);
     const isPastDay = Boolean(dateLabel && todayKey && dateLabel < todayKey);
@@ -128,18 +130,20 @@
     runSb,
     loadAllData,
   }) => {
-    // [FILTRES & ETATS LOCAUX]
+    // [FILTRES & ÉTATS LOCAUX]
     const [ruleFilterDog, setRuleFilterDog] = useState('all');
 
-    // [ANTI-DOUBLON] Etats locaux pour les ordres surprises (reset via try / finally)
-    const [busyAddRule, setBusyAddRule] = useState(false); // Creation regle surprise
-    const [busyTriggerRuleId, setBusyTriggerRuleId] = useState(null); // Declenchement manuel (par rule.id)
-    const [busyDeleteRuleId, setBusyDeleteRuleId] = useState(null); // Suppression regle (par rule.id)
+    // [ANTI-DOUBLON] Verrous locaux (reset garantis via try / finally)
+    const [busyCreateTask, setBusyCreateTask] = useState(false); // Publication d'une tâche
+    const [busyDeleteTemplateId, setBusyDeleteTemplateId] = useState(null); // Suppression règle tâche (par tpl.id)
+    const [busyAddRule, setBusyAddRule] = useState(false); // Création règle surprise
+    const [busyTriggerRuleId, setBusyTriggerRuleId] = useState(null); // Déclenchement manuel (par rule.id)
+    const [busyDeleteRuleId, setBusyDeleteRuleId] = useState(null); // Suppression règle surprise (par rule.id)
 
     const sbClient = sbProp || window.sb;
     const todayKey = useMemo(() => getParisDateKey(), []);
 
-    // [REGLE FILTRE] Regles configurees filtrees par chien
+    // [FILTRE RÈGLES] Règles de tâches filtrées par chien
     const visibleRules = useMemo(() => {
       if (ruleFilterDog === 'all') return taskTemplates;
       return taskTemplates.filter((tpl) => {
@@ -151,7 +155,7 @@
       });
     }, [taskTemplates, ruleFilterDog, getTemplateTargetDogs, myDogs]);
 
-    // [NORMALISATION] Fusionne actifs / historique / refus / hors delai sans doublons
+    // [NORMALISATION] Fusionne actifs / historique / refus / hors délai sans doublons
     const { safeActiveDogTasks, safeHistoryDogTasks } = useMemo(() => {
       const activeList = Array.isArray(activeDogTasks) ? activeDogTasks : [];
       const historyList = Array.isArray(historyDogTasks) ? historyDogTasks : [];
@@ -187,15 +191,15 @@
         }
       }
 
-      // Conserve aussi les tâches refusées du jour si elles n'étaient que dans historyDogTasks
+      // Conserve les tâches refusées ou hors délai du jour dans Mes Tâches (cumul des décisions)
       for (const [key, inst] of historyMap.entries()) {
         const dateLabel = String(inst?.date_label || '').slice(0, 10);
         if (dateLabel === todayKey && inst?._dogTaskState?.isRejected && !activeMap.has(key)) {
           activeMap.set(key, inst);
         }
-        // Conserve aussi les tâches hors délai (missed / is_overdue) du jour dans Mes Tâches
         const st = String(inst?.status || '').toLowerCase();
-        const isMissedToday = dateLabel === todayKey && (st === 'missed' || Boolean(inst?.is_overdue));
+        const isMissedToday =
+          dateLabel === todayKey && (st === 'missed' || Boolean(inst?.is_overdue));
         if (isMissedToday && !activeMap.has(key)) {
           activeMap.set(key, inst);
         }
@@ -211,7 +215,7 @@
       return { safeActiveDogTasks: active, safeHistoryDogTasks: history };
     }, [activeDogTasks, historyDogTasks, todayKey]);
 
-    // [ICONES]
+    // [ICÔNES]
     const RepeatIcon = Icons?.Repeat;
     const ZapIcon = Icons?.Zap;
     const ClockIcon = Icons?.Clock;
@@ -224,7 +228,7 @@
     const renderSectionHeader = (props) =>
       typeof SectionHeader === 'function' ? <SectionHeader {...props} /> : null;
 
-    // [CARTE CHIEN] Badge de statut + verrouillage visuel si non soumettable
+    // [CARTE CHIEN] Badge d'état + verrouillage visuel si non soumettable
     const renderDogCardWithState = (inst, isHistory) => {
       const state = inst?._dogTaskState || getDogTaskState(inst, todayKey);
       const card =
@@ -276,7 +280,7 @@
     if (!isGoddess) {
       return (
         <div className="space-y-6">
-          {/* [CHIEN] Ordres surprises actifs (actions internes gerees par renderRandomTaskCard) */}
+          {/* [CHIEN] Ordres surprises actifs */}
           {visibleRandomTasks.length > 0 && (
             <section className="space-y-2.5">
               {renderSectionHeader({
@@ -291,7 +295,7 @@
             </section>
           )}
 
-          {/* [CHIEN] Taches du jour */}
+          {/* [CHIEN] Tâches du jour */}
           {renderSectionHeader({
             icon: ClockIcon,
             iconClass: 'text-[#e5c158]',
@@ -327,19 +331,31 @@
       );
     }
 
-    // ==================== VUE GODDESS ====================
+    // ==================== VUE DÉESSE ====================
     const currentFreq = newTask?.frequency || 'daily';
 
     return (
       <div className="space-y-6">
-        {/* [GODDESS] Creation de tache */}
+        {/* [DÉESSE] Création de tâche (anti-doublon: busyCreateTask) */}
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
           {renderSectionHeader({
             icon: RepeatIcon,
             iconClass: 'text-[#e5c158]',
             title: 'Créer une tâche',
           })}
-          <form onSubmit={handleCreateTask} className="space-y-3">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busyCreateTask || typeof handleCreateTask !== 'function') return;
+              setBusyCreateTask(true);
+              try {
+                await handleCreateTask(e);
+              } finally {
+                setBusyCreateTask(false);
+              }
+            }}
+            className="space-y-3"
+          >
             <input
               type="text"
               required
@@ -509,13 +525,17 @@
               )}
             </div>
 
-            <button type="submit" className="w-full py-3 rounded-xl gold-btn text-sm font-extrabold">
-              Publier la tâche
+            <button
+              type="submit"
+              disabled={busyCreateTask}
+              className="w-full py-3 rounded-xl gold-btn text-sm font-extrabold disabled:opacity-50"
+            >
+              {busyCreateTask ? 'En cours…' : 'Publier la tâche'}
             </button>
           </form>
         </section>
 
-        {/* [GODDESS] Regles configurees */}
+        {/* [DÉESSE] Règles configurées (anti-doublon: busyDeleteTemplateId) */}
         {taskTemplates.length > 0 && (
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -542,6 +562,7 @@
                 targets.length === myDogs.length && myDogs.length > 1
                   ? 'Tous les chiens'
                   : targets.map((d) => d.username).join(', ') || 'Aucun chien';
+              const isDeletingTpl = busyDeleteTemplateId === tpl.id;
               return (
                 <div
                   key={tpl.id}
@@ -556,10 +577,23 @@
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDeleteTaskTemplate?.(tpl)}
-                    className="p-2 rounded-lg text-[#9e947f] hover:text-rose-400 shrink-0"
+                    disabled={isDeletingTpl || typeof handleDeleteTaskTemplate !== 'function'}
+                    onClick={async () => {
+                      if (isDeletingTpl || typeof handleDeleteTaskTemplate !== 'function') return;
+                      setBusyDeleteTemplateId(tpl.id);
+                      try {
+                        await handleDeleteTaskTemplate(tpl);
+                      } finally {
+                        setBusyDeleteTemplateId((prev) => (prev === tpl.id ? null : prev));
+                      }
+                    }}
+                    className="p-2 rounded-lg text-[#9e947f] hover:text-rose-400 disabled:opacity-50 shrink-0"
                   >
-                    {TrashIcon && <TrashIcon className="w-4 h-4" />}
+                    {isDeletingTpl ? (
+                      <span className="text-[10px]">…</span>
+                    ) : (
+                      TrashIcon && <TrashIcon className="w-4 h-4" />
+                    )}
                   </button>
                 </div>
               );
@@ -567,7 +601,7 @@
           </section>
         )}
 
-        {/* [ORDRES SURPRISES] Formulaire + liste des regles (anti-doublon: busyAddRule, busyTriggerRuleId, busyDeleteRuleId) */}
+        {/* [ORDRES SURPRISES] Formulaire + liste des règles (anti-doublon: busyAddRule, busyTriggerRuleId, busyDeleteRuleId) */}
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
           {renderSectionHeader({
             icon: ZapIcon,
@@ -575,7 +609,6 @@
             title: 'Ordres surprises',
             count: randomTaskRules.length,
           })}
-          {/* [ORDRES SURPRISES] Creation (verrou: busyAddRule) */}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -712,7 +745,6 @@
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {/* [ORDRES SURPRISES] Bouton Declencher (verrou: busyTriggerRuleId) */}
                       <button
                         type="button"
                         disabled={isTriggering || isDeleting}
@@ -730,7 +762,6 @@
                         {isTriggering ? 'En cours…' : 'Déclencher'}
                       </button>
 
-                      {/* [ORDRES SURPRISES] Bouton Supprimer regle (confirmation + verrou: busyDeleteRuleId) */}
                       <button
                         type="button"
                         disabled={isDeleting || isTriggering}
@@ -764,7 +795,7 @@
           )}
         </section>
 
-        {/* [GODDESS] Ordres surprises actifs */}
+        {/* [DÉESSE] Ordres surprises actifs */}
         {visibleRandomTasks.length > 0 && (
           <section className="space-y-2.5">
             {renderSectionHeader({
@@ -779,7 +810,7 @@
           </section>
         )}
 
-        {/* [GODDESS] Taches actives + filtres */}
+        {/* [DÉESSE] Tâches actives + filtres */}
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="font-editorial font-bold text-xl">
@@ -818,7 +849,7 @@
           )}
         </section>
 
-        {/* [GODDESS] Historique */}
+        {/* [DÉESSE] Historique */}
         {CollapsibleHistory && (
           <CollapsibleHistory
             title="Historique des tâches"
