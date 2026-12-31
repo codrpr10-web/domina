@@ -2794,7 +2794,7 @@
                       type="button"
                       disabled={isUploading}
                       onClick={() => handleSendDraftProof(inst)}
-                      className="w-full py-3 px-4 rounded-full gold-btn text-xs font-extrabold whitespace-nowrap disabled:opacity-50"
+                      className="w-full min-h-[46px] py-3 px-4 rounded-full gold-btn text-xs font-extrabold whitespace-nowrap disabled:opacity-50"
                     >
                       {isUploading ? 'Envoi...' : 'Envoyer la preuve'}
                     </button>
@@ -2802,7 +2802,7 @@
                       type="button"
                       disabled={isUploading}
                       onClick={() => clearProofDraft(inst.id)}
-                      className="w-full py-3 px-4 rounded-full bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#c7bea9] whitespace-nowrap disabled:opacity-50"
+                      className="w-full min-h-[46px] py-3 px-4 rounded-full bg-[#240b14] border border-[#6b1d33] text-xs font-bold text-[#f3b6c6] whitespace-nowrap disabled:opacity-50"
                     >
                       Changer
                     </button>
@@ -2814,14 +2814,14 @@
                   <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
                   <label
                     htmlFor={camId}
-                    className={`w-full py-3 px-4 rounded-full gold-btn text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}
+                    className={`w-full min-h-[46px] py-3 px-4 rounded-full gold-btn text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}
                   >
                     <Icons.Camera className="w-4 h-4 shrink-0" />
                     <span>Appareil photo</span>
                   </label>
                   <label
                     htmlFor={galId}
-                    className={`w-full py-3 px-4 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}
+                    className={`w-full min-h-[46px] py-3 px-4 rounded-full bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}
                   >
                     <Icons.Image className="w-4 h-4 shrink-0" />
                     <span>Galerie photo</span>
