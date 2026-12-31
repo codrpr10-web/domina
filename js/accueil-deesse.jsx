@@ -21,6 +21,7 @@
       pendingPaymentsCount = 0,
       taskBusyMap = {},
       taskErrorMap = {},
+      recentTaskVerdicts = {},
       openProofLightbox,
       openPenaltyModal,
       handleValidateTaskProof,
@@ -261,6 +262,23 @@
                   item.raw &&
                   taskBusyMap[item.raw.id] === 'validating';
                 const isItemBusy = busyActionKey === item.id || isValidating;
+              const recentVerdict = item.raw ? recentTaskVerdicts[item.raw.id] : null;
+if (recentVerdict) {
+  const isOk = recentVerdict === 'validated';
+  return (
+    <div
+      key={`${item.id}_done`}
+      className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
+        isOk
+          ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+          : 'bg-rose-950/60 border-rose-800/50 text-rose-200'
+      }`}
+    >
+      <span className="truncate">{item.title}</span>
+      <span className="shrink-0">{isOk ? 'Validée ✓' : 'Refusée'}</span>
+    </div>
+  );
+}
 
                 const isSurpriseExpired =
                   item.kind === 'surprise' &&
