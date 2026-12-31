@@ -32,7 +32,12 @@
     const rewardList = Array.isArray(rewards) ? rewards : [];
     const pendingList = Array.isArray(pendingRedemptions) ? pendingRedemptions : [];
     const historyList = Array.isArray(historyRedemptions) ? historyRedemptions : [];
-    const [busyRedemptionId, setBusyRedemptionId] = useState(null);
+
+    // [ANTI-DOUBLON] Etats de verrouillage locaux (reset garantis via try / finally)
+    const [busyRedemptionId, setBusyRedemptionId] = useState(null); // Validation d'un achat (par rd.id)
+    const [busyAddReward, setBusyAddReward] = useState(false); // Ajout boutique
+    const [busyDeleteRewardId, setBusyDeleteRewardId] = useState(null); // Suppression catalogue (par r.id)
+    const [busyBuyRewardId, setBusyBuyRewardId] = useState(null); // Achat cote chien (par r.id)
 
     const safeNotify = async (targetUserId, message, category, tag) => {
       if (typeof notify !== 'function') return;
@@ -80,9 +85,11 @@
     const MinusCircleIcon = Icons && Icons.MinusCircle ? Icons.MinusCircle : null;
     const AwardIcon = Icons && Icons.Award ? Icons.Award : null;
 
+    // ==================== VUE GODDESS ====================
     if (isGoddess) {
       return (
         <div className="space-y-6">
+          {/* [GODDESS] Retirer des points */}
           <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
             {renderHeader(MinusCircleIcon, 'text-[#e5c158]', 'Retirer des points')}
             <form
@@ -148,26 +155,32 @@
             </form>
           </section>
 
+          {/* [GODDESS] Ajouter une recompense (anti-doublon: busyAddReward) */}
           <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
             {renderHeader(AwardIcon, 'text-[#e5c158]', 'Ajouter une récompense')}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!sb || typeof runSb !== 'function') return;
-                const ok = await runSb(
-                  sb.from('rewards').insert({
-                    goddess_id: goddessId,
-                    title: newReward && newReward.title,
-                    cost: Number(newReward && newReward.cost) || 50,
-                    description: (newReward && newReward.description) || '',
-                  }),
-                  'Récompense ajoutée.'
-                );
-                if (ok) {
-                  if (typeof setNewReward === 'function') {
-                    setNewReward({ title: '', cost: 100, description: '' });
+                if (!sb || typeof runSb !== 'function' || busyAddReward) return;
+                setBusyAddReward(true);
+                try {
+                  const ok = await runSb(
+                    sb.from('rewards').insert({
+                      goddess_id: goddessId,
+                      title: newReward && newReward.title,
+                      cost: Number(newReward && newReward.cost) || 50,
+                      description: (newReward && newReward.description) || '',
+                    }),
+                    'Récompense ajoutée.'
+                  );
+                  if (ok) {
+                    if (typeof setNewReward === 'function') {
+                      setNewReward({ title: '', cost: 100, description: '' });
+                    }
+                    safeReload();
                   }
-                  safeReload();
+                } finally {
+                  setBusyAddReward(false);
                 }
               }}
               className="space-y-3"
@@ -209,46 +222,62 @@
               />
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold"
+                disabled={busyAddReward}
+                className="w-full py-2.5 rounded-xl gold-btn text-sm font-extrabold disabled:opacity-50"
               >
-                Ajouter à la boutique
+                {busyAddReward ? 'En cours…' : 'Ajouter à la boutique'}
               </button>
             </form>
           </section>
 
+          {/* [GODDESS] Catalogue + suppression (anti-doublon: busyDeleteRewardId) */}
           <section className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
               Catalogue ({rewardList.length})
             </h3>
-            {rewardList.map((r) => (
-              <div
-                key={r.id}
-                className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between"
-              >
-                <div>
-                  <div className="font-semibold text-sm">
-                    {r.title}{' '}
-                    <span className="text-[#e7c86b] text-xs font-bold tabular-nums">
-                      ({r.cost} pts)
-                    </span>
-                  </div>
-                  <div className="text-xs text-[#9e947f]">{r.description}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!sb || typeof runSb !== 'function') return;
-                    await runSb(sb.from('rewards').delete().eq('id', r.id));
-                    safeReload();
-                  }}
-                  className="p-2 text-[#9e947f] hover:text-rose-400"
+            {rewardList.map((r) => {
+              const isDeleting = busyDeleteRewardId === r.id;
+              return (
+                <div
+                  key={r.id}
+                  className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between"
                 >
-                  {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
-                </button>
-              </div>
-            ))}
+                  <div>
+                    <div className="font-semibold text-sm">
+                      {r.title}{' '}
+                      <span className="text-[#e7c86b] text-xs font-bold tabular-nums">
+                        ({r.cost} pts)
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#9e947f]">{r.description}</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={async () => {
+                      if (!sb || typeof runSb !== 'function' || isDeleting) return;
+                      setBusyDeleteRewardId(r.id);
+                      try {
+                        await runSb(sb.from('rewards').delete().eq('id', r.id));
+                        safeReload();
+                      } finally {
+                        setBusyDeleteRewardId((prev) => (prev === r.id ? null : prev));
+                      }
+                    }}
+                    className="p-2 text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
+                  >
+                    {isDeleting
+                      ? 'En cours…'
+                      : TrashIcon
+                        ? <TrashIcon className="w-4 h-4" />
+                        : 'Suppr.'}
+                  </button>
+                </div>
+              );
+            })}
           </section>
 
+          {/* [GODDESS] Achats a valider (anti-doublon: busyRedemptionId, pas de bouton Refuser) */}
           <section className="space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#e5c158]">
               Achats à valider ({pendingList.length})
@@ -272,36 +301,36 @@
                       </div>
                     </div>
                     <div className="flex gap-1.5">
-                     <button
-        type="button"
-        disabled={busyRedemptionId === rd.id}
-        onClick={async () => {
-          if (!sb || typeof runSb !== 'function' || busyRedemptionId === rd.id) return;
-          setBusyRedemptionId(rd.id);
-          try {
-            const ok = await runSb(
-              sb
-                .from('reward_redemptions')
-                .update({ status: 'approved' })
-                .eq('id', rd.id),
-              'Validée !'
-            );
-            if (!ok) return;
-            safeNotify(
-              rd.dog_id,
-              `Récompense "${rd.reward_title}" validée !`,
-              'reward',
-              `rew-val-${rd.id}`
-            );
-            if (typeof loadAllData === 'function') await loadAllData(false);
-          } finally {
-            setBusyRedemptionId((prev) => (prev === rd.id ? null : prev));
-          }
-        }}
-        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
-      >
-        {busyRedemptionId === rd.id ? 'En cours…' : 'Valider'}
-      </button>
+                      <button
+                        type="button"
+                        disabled={busyRedemptionId === rd.id}
+                        onClick={async () => {
+                          if (!sb || typeof runSb !== 'function' || busyRedemptionId === rd.id) return;
+                          setBusyRedemptionId(rd.id);
+                          try {
+                            const ok = await runSb(
+                              sb
+                                .from('reward_redemptions')
+                                .update({ status: 'approved' })
+                                .eq('id', rd.id),
+                              'Validée !'
+                            );
+                            if (!ok) return;
+                            safeNotify(
+                              rd.dog_id,
+                              `Récompense "${rd.reward_title}" validée !`,
+                              'reward',
+                              `rew-val-${rd.id}`
+                            );
+                            if (typeof loadAllData === 'function') await loadAllData(false);
+                          } finally {
+                            setBusyRedemptionId((prev) => (prev === rd.id ? null : prev));
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-xs font-bold disabled:opacity-50"
+                      >
+                        {busyRedemptionId === rd.id ? 'En cours…' : 'Valider'}
+                      </button>
                     </div>
                   </div>
                 );
@@ -309,6 +338,7 @@
             )}
           </section>
 
+          {/* [GODDESS] Historique des recompenses */}
           {renderHistory(
             'Historique des récompenses',
             historyList.length,
@@ -346,10 +376,12 @@
       );
     }
 
+    // ==================== VUE CHIEN ====================
     const balance = (currentUser && currentUser.points) || 0;
 
     return (
       <div className="space-y-6">
+        {/* [CHIEN] Solde disponible */}
         <div className="p-5 rounded-3xl bg-gradient-to-r from-[#231b0b] to-[#111114] border border-[#d4af37]/45 flex items-center justify-between">
           <div>
             <div className="text-xs text-[#e7c86b]">Votre solde disponible</div>
@@ -360,32 +392,45 @@
           {AwardIcon ? <AwardIcon className="w-10 h-10 text-[#e7c86b]" /> : null}
         </div>
 
+        {/* [CHIEN] Boutique + achat (anti-doublon: busyBuyRewardId) */}
         <section className="space-y-3">
           <h2 className="font-editorial font-bold text-xl">Boutique des récompenses</h2>
-          {rewardList.map((r) => (
-            <div
-              key={r.id}
-              className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
-            >
-              <div>
-                <div className="font-bold text-sm">{r.title}</div>
-                <div className="text-xs text-[#9e947f] mt-0.5">{r.description}</div>
-                <div className="text-xs text-[#e7c86b] font-bold mt-1 tabular-nums">
-                  {r.cost} pts
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={balance < r.cost}
-                onClick={() => handleBuyReward && handleBuyReward(r)}
-                className="px-4 py-2 rounded-xl gold-btn disabled:opacity-40 text-xs font-extrabold shrink-0"
+          {rewardList.map((r) => {
+            const isBuying = busyBuyRewardId === r.id;
+            return (
+              <div
+                key={r.id}
+                className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
               >
-                Acheter
-              </button>
-            </div>
-          ))}
+                <div>
+                  <div className="font-bold text-sm">{r.title}</div>
+                  <div className="text-xs text-[#9e947f] mt-0.5">{r.description}</div>
+                  <div className="text-xs text-[#e7c86b] font-bold mt-1 tabular-nums">
+                    {r.cost} pts
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={balance < r.cost || isBuying}
+                  onClick={async () => {
+                    if (typeof handleBuyReward !== 'function' || isBuying) return;
+                    setBusyBuyRewardId(r.id);
+                    try {
+                      await handleBuyReward(r);
+                    } finally {
+                      setBusyBuyRewardId((prev) => (prev === r.id ? null : prev));
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl gold-btn disabled:opacity-40 text-xs font-extrabold shrink-0"
+                >
+                  {isBuying ? 'En cours…' : 'Acheter'}
+                </button>
+              </div>
+            );
+          })}
         </section>
 
+        {/* [CHIEN] Achats en attente */}
         <section className="space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#e7c86b]">
             Achats en attente ({pendingList.length})
@@ -409,6 +454,7 @@
           )}
         </section>
 
+        {/* [CHIEN] Historique de mes achats */}
         {renderHistory(
           'Historique de mes achats',
           historyList.length,
