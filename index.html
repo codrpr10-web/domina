@@ -288,6 +288,24 @@
       if (tpl.frequency === 'monthly') return targetDate.getDate() === Number(tpl.day_of_month || 1);
       return false;
     };
+    const isRandomRuleDueToday = (rule, today, forceTriggerRuleId = null) => {
+      if (rule?.id === forceTriggerRuleId) return true;
+      if (rule?.is_active === false) return false;
+      const freq = rule?.frequency || 'daily';
+      if (freq === 'once') {
+        if (rule?.last_triggered_date) return false;
+        const createdDay = String(rule?.created_at || '').slice(0, 10);
+        return !createdDay || createdDay === today;
+      }
+      return shouldGenerateOnDate(
+        {
+          ...rule,
+          frequency: freq,
+          start_date: rule?.start_date || String(rule?.created_at || '').slice(0, 10) || today,
+        },
+        today
+      );
+    };
     const getTemplateTargetDogs = (tpl, dogsList) => {
       if (Array.isArray(tpl.assigned_dog_ids) && tpl.assigned_dog_ids.length > 0) {
         return dogsList.filter((d) => tpl.assigned_dog_ids.includes(d.id));
@@ -340,14 +358,18 @@
         duration_minutes: 30,
         points_reward: 10,
         require_proof: false,
+        frequency: 'daily',
+        daysOfWeek: [1, 3, 5],
+        intervalDays: 3,
+        dayOfMonth: 18,
       });
       const [randomProofUploading, setRandomProofUploading] = useState(null);
 
       // [ANTI-DOUBLON] Verrous locaux pour ordres surprises et sanctions (reset via try / finally)
-      const [busyRandomActionId, setBusyRandomActionId] = useState(null); // Validation / action par inst.id
-      const [evaluatingRandom, setEvaluatingRandom] = useState(false); // Evaluation / declenchement en cours
-      const [creatingRandomRule, setCreatingRandomRule] = useState(false); // Creation regle surprise en cours
-      const [penaltyBusy, setPenaltyBusy] = useState(false); // Execution choix de sanction en cours
+      const [busyRandomActionId, setBusyRandomActionId] = useState(null);
+      const [evaluatingRandom, setEvaluatingRandom] = useState(false);
+      const [creatingRandomRule, setCreatingRandomRule] = useState(false);
+      const [penaltyBusy, setPenaltyBusy] = useState(false);
 
       const [nowMs, setNowMs] = useState(() => Date.now());
       const [historyOpen, setHistoryOpen] = useState({
@@ -564,14 +586,27 @@
         }
       };
 
-      // [ORDRES SURPRISES] Creation de regle (anti-doublon: creatingRandomRule)
+      // [ORDRES SURPRISES] Creation de regle avec frequence (anti-doublon: creatingRandomRule)
       const handleCreateRandomTaskRule = async (e) => {
         e?.preventDefault?.();
-        if (!currentUser?.id || !sb || creatingRandomRule) return;
+        if (!currentUser?.id || !sb || creatingRandomRule) return false;
         const targetDogId = randomRuleForm.dog_id || myDogs[0]?.id || '';
-        if (!targetDogId || !randomRuleForm.title.trim()) {
+        const title = String(randomRuleForm.title || '').trim();
+        if (!targetDogId || !title) {
           showToast('Choisis un chien et un titre.');
-          return;
+          return false;
+        }
+
+        const frequency = randomRuleForm.frequency || 'daily';
+        const daysOfWeekSelected = Array.isArray(randomRuleForm.daysOfWeek)
+          ? randomRuleForm.daysOfWeek
+          : [];
+        const intervalDays = Math.max(2, Math.min(90, Number(randomRuleForm.intervalDays) || 3));
+        const dayOfMonth = Math.max(1, Math.min(28, Number(randomRuleForm.dayOfMonth) || 18));
+
+        if (frequency === 'weekly' && daysOfWeekSelected.length === 0) {
+          showToast('Sélectionne au moins un jour de la semaine.');
+          return false;
         }
 
         setCreatingRandomRule(true);
@@ -579,7 +614,7 @@
           const payload = {
             goddess_id: currentUser.id,
             dog_id: targetDogId,
-            title: randomRuleForm.title.trim(),
+            title,
             description: (randomRuleForm.description || '').trim(),
             window_start: randomRuleForm.window_start || '09:00',
             window_end: randomRuleForm.window_end || '21:00',
@@ -587,17 +622,31 @@
             points_reward: Number(randomRuleForm.points_reward) || 0,
             require_proof: Boolean(randomRuleForm.require_proof),
             is_active: true,
+            frequency,
+            days_of_week: daysOfWeekSelected,
+            interval_days: intervalDays,
+            day_of_month: dayOfMonth,
           };
 
           const { error } = await sb.from('random_task_rules').insert(payload);
           if (error) {
             showToast(error.message || 'Erreur création règle.');
-            return;
+            return false;
           }
 
           showToast('Ordre surprise enregistré.');
-          setRandomRuleForm((prev) => ({ ...prev, title: '', description: '', require_proof: false }));
+          setRandomRuleForm((prev) => ({
+            ...prev,
+            title: '',
+            description: '',
+            require_proof: false,
+            frequency: 'daily',
+            daysOfWeek: [1, 3, 5],
+            intervalDays: 3,
+            dayOfMonth: 18,
+          }));
           await loadAllData(false);
+          return true;
         } finally {
           setCreatingRandomRule(false);
         }
@@ -638,7 +687,9 @@
           let changed = expiredIds.length > 0;
 
           for (const rule of randomTaskRules) {
-            if (!rule.is_active && rule.id !== forceTriggerRuleId) continue;
+            const pausedDogIds = Array.isArray(rule.paused_dog_ids) ? rule.paused_dog_ids : [];
+            if (rule.id !== forceTriggerRuleId && rule.dog_id && pausedDogIds.includes(rule.dog_id)) continue;
+            if (!isRandomRuleDueToday(rule, today, forceTriggerRuleId)) continue;
             if (rule.last_triggered_date === today && rule.id !== forceTriggerRuleId) continue;
 
             const hasActiveInstance = randomTaskInstances.some(
@@ -3234,6 +3285,7 @@
                   sb={sb}
                   runSb={runSb}
                   loadAllData={loadAllData}
+                  showToast={showToast}
                 />
               )}
 
