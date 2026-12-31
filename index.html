@@ -2781,7 +2781,7 @@
             {taskErrorMap[inst.id] && <div className="text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-xl px-3 py-2">{taskErrorMap[inst.id]}</div>}
            {inst.status === 'pending' && !expiredNextDay && !pastDue && (
               draft ? (
-                <div className="w-full p-3 rounded-2xl bg-[#070708] border border-[#d4af37]/45 space-y-2.5">
+                <div className="w-full p-2.5 rounded-2xl bg-[#070708] border border-[#d4af37]/45 space-y-2.5">
                   <div className="flex items-center gap-3 min-w-0">
                     <img src={draft.previewUrl} alt="Aperçu preuve" className="w-16 h-16 rounded-xl object-cover border border-[#3d321c] shrink-0" />
                     <div className="min-w-0 flex-1">
@@ -2789,17 +2789,17 @@
                       <div className="text-[11px] text-[#9e947f] tabular-nums">Compressée : ~{draft.sizeKb} Ko</div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 w-full">
-                    <button type="button" disabled={isUploading} onClick={() => handleSendDraftProof(inst)} className="w-full min-w-0 py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold whitespace-nowrap disabled:opacity-50">{isUploading ? 'Envoi...' : 'Envoyer la preuve'}</button>
-                    <button type="button" disabled={isUploading} onClick={() => clearProofDraft(inst.id)} className="w-full min-w-0 py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#c7bea9] whitespace-nowrap disabled:opacity-50">Changer</button>
+                  <div className="grid grid-cols-2 gap-1.5 w-full">
+                    <button type="button" disabled={isUploading} onClick={() => handleSendDraftProof(inst)} className="w-full min-w-0 py-2.5 px-2 rounded-xl gold-btn text-xs font-extrabold whitespace-nowrap disabled:opacity-50">{isUploading ? 'Envoi...' : 'Envoyer la preuve'}</button>
+                    <button type="button" disabled={isUploading} onClick={() => clearProofDraft(inst.id)} className="w-full min-w-0 py-2.5 px-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs font-bold text-[#c7bea9] whitespace-nowrap disabled:opacity-50">Changer</button>
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2 w-full">
+                <div className="grid grid-cols-2 gap-1.5 w-full">
                   <input id={camId} type="file" accept="image/*" capture="environment" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
                   <input id={galId} type="file" accept="image/*" disabled={!canSubmit} className="hidden" onChange={(e) => prepareProofDraft(inst, e.target.files?.[0], e.target)} />
-                  <label htmlFor={camId} className={`w-full min-w-0 py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4 shrink-0" /><span>Appareil photo</span></label>
-                  <label htmlFor={galId} className={`w-full min-w-0 py-2.5 px-3 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4 shrink-0" /><span>Galerie photo</span></label>
+                  <label htmlFor={camId} className={`w-full min-w-0 py-2.5 px-2 rounded-xl gold-btn text-xs font-extrabold text-center flex items-center justify-center gap-1 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Camera className="w-4 h-4 shrink-0" /><span>Appareil photo</span></label>
+                  <label htmlFor={galId} className={`w-full min-w-0 py-2.5 px-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] text-xs font-bold text-center flex items-center justify-center gap-1 whitespace-nowrap active:scale-[0.99] transition ${canSubmit ? 'cursor-pointer' : 'opacity-50 pointer-events-none'}`}><Icons.Image className="w-4 h-4 shrink-0" /><span>Galerie photo</span></label>
                 </div>
               )
             )}
