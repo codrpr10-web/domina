@@ -478,7 +478,7 @@
       );
     };
 
-   const renderDogCardWithState = (inst, isHistory) => {
+  const renderDogCardWithState = (inst, isHistory) => {
       const state = inst?._dogTaskState || getDogTaskState(inst, todayKey);
       const card = typeof renderDogTaskCard === 'function' ? renderDogTaskCard(inst, isHistory, state) : null;
       if (!card) return null;
@@ -496,7 +496,7 @@
       return (
         <div
           key={inst.id ?? `${inst.template_id}-${inst.date_label}`}
-          className={`relative overflow-hidden rounded-3xl ${!isHistory && !state.canSubmit ? 'pointer-events-none opacity-95' : ''}`}
+          className={`relative ${!isHistory && !state.canSubmit ? 'pointer-events-none opacity-95' : ''}`}
         >
           {showOverlayBadge && (
             <span
