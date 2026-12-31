@@ -2506,16 +2506,26 @@ setRandomTaskInstances((prev) =>
             ? (kind === 'reject' ? 'refused' : 'expired')
             : (kind === 'reject' ? 'rejected' : 'missed');
 
-          const updateTableStatus = async () => {
-            if (isRandom) {
-              return runSb(
-                sb.from('random_task_instances').update({ status: nextStatus }).eq('id', inst.id)
-              );
-            }
-            return runSb(
-              sb.from('task_instances').update({ status: nextStatus, is_overdue: false }).eq('id', inst.id)
-            );
-          };
+         const updateTableStatus = async () => {
+      if (isRandom) {
+        const oldProof = inst.proof_url;
+        const ok = await runSb(
+          sb.from('random_task_instances').update({ status: nextStatus, proof_url: null }).eq('id', inst.id)
+        );
+        if (ok && oldProof) {
+          await removeProofIfUnused(sb, oldProof, inst.id, 'random', taskInstances, randomTaskInstances);
+        }
+        return ok;
+      }
+      const oldProof = inst.proof_path;
+      const ok = await runSb(
+        sb.from('task_instances').update({ status: nextStatus, is_overdue: false, proof_path: null }).eq('id', inst.id)
+      );
+      if (ok && oldProof) {
+        await removeProofIfUnused(sb, oldProof, inst.id, 'task', taskInstances, randomTaskInstances);
+      }
+      return ok;
+    };
 
           if (choice === 'none') {
             const ok = await updateTableStatus();
