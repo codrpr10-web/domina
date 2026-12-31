@@ -51,11 +51,16 @@
       ? activeWheel.segments
       : [];
 
-    // [STATE-UI] Onglet Déesse actif ('wheel' | 'manage' | 'presets'), filtres et verrou d'action
-    const [goddessPanel, setGoddessPanel] = useState('wheel');
+    // [STATE-UI] Onglets, filtres et verrous anti-doublon (reset garantis via try / finally)
+    const [goddessPanel, setGoddessPanel] = useState('wheel'); // 'wheel' | 'manage' | 'presets'
     const [logDogFilter, setLogDogFilter] = useState('all');
     const [logStatusFilter, setLogStatusFilter] = useState('all');
-    const [busyLogId, setBusyLogId] = useState(null);
+    const [busyLogId, setBusyLogId] = useState(null); // Valider / Refuser / Marquer faite (par log.id)
+    const [busyCreateWheel, setBusyCreateWheel] = useState(false); // Création d'une roue
+    const [busyWheelAction, setBusyWheelAction] = useState(false); // Par défaut / Suppression roue
+    const [busySegment, setBusySegment] = useState(false); // Ajout / Suppression segment
+    const [busyAddPreset, setBusyAddPreset] = useState(false); // Ajout modèle de punition
+    const [busyDeletePresetId, setBusyDeletePresetId] = useState(null); // Suppression modèle (par pr.id)
 
     // [HELPERS] Wrappers sûrs pour toast, notification et rechargement
     const safeToast = (msg) => {
@@ -323,144 +328,176 @@
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {/* [ACTION ROUE] Définir par défaut (masqué si déjà défaut) */}
+                  {/* [ACTION ROUE] Définir par défaut (anti-doublon: busyWheelAction) */}
                   {activeWheel && !activeWheel.is_default && (
                     <button
                       type="button"
+                      disabled={busyWheelAction}
                       onClick={async () => {
-                        if (!sb) return;
-                        await sb
-                          .from('punishment_wheels')
-                          .update({ is_default: false })
-                          .eq('goddess_id', goddessId);
-                        await sb
-                          .from('punishment_wheels')
-                          .update({ is_default: true })
-                          .eq('id', activeWheel.id);
-                        safeToast('Définie par défaut !');
-                        safeReload(activeWheel.id);
+                        if (!sb || !goddessId || busyWheelAction) return;
+                        setBusyWheelAction(true);
+                        try {
+                          const { error: resetErr } = await sb
+                            .from('punishment_wheels')
+                            .update({ is_default: false })
+                            .eq('goddess_id', goddessId);
+                          if (resetErr) return safeToast('Erreur : ' + resetErr.message);
+
+                          const { error: setErr } = await sb
+                            .from('punishment_wheels')
+                            .update({ is_default: true })
+                            .eq('id', activeWheel.id);
+                          if (setErr) return safeToast('Erreur : ' + setErr.message);
+
+                          safeToast('Définie par défaut !');
+                          safeReload(activeWheel.id);
+                        } finally {
+                          setBusyWheelAction(false);
+                        }
                       }}
-                      className="text-xs px-3 py-1.5 rounded-lg bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] font-semibold"
+                      className="text-xs px-3 py-1.5 rounded-lg bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] font-semibold disabled:opacity-50"
                     >
-                      Par défaut
+                      {busyWheelAction ? 'En cours…' : 'Par défaut'}
                     </button>
                   )}
 
-                  {/* [ACTION ROUE] Supprimer la roue active (interdit si défaut ou dernière roue) */}
+                  {/* [ACTION ROUE] Supprimer la roue active (anti-doublon: busyWheelAction) */}
                   {activeWheel && !activeWheel.is_default && wheelList.length > 1 && (
                     <button
                       type="button"
+                      disabled={busyWheelAction}
                       onClick={async () => {
-                        if (!sb || typeof runSb !== 'function') return;
+                        if (!sb || typeof runSb !== 'function' || busyWheelAction) return;
                         if (
                           typeof window !== 'undefined' &&
                           !window.confirm(`Supprimer la roue "${activeWheel.name}" ?`)
                         ) {
                           return;
                         }
-                        const ok = await runSb(
-                          sb.from('punishment_wheels').delete().eq('id', activeWheel.id),
-                          'Roue supprimée.'
-                        );
-                        if (ok) {
-                          if (typeof selectWheel === 'function') selectWheel('');
-                          safeReload();
+                        setBusyWheelAction(true);
+                        try {
+                          const ok = await runSb(
+                            sb.from('punishment_wheels').delete().eq('id', activeWheel.id),
+                            'Roue supprimée.'
+                          );
+                          if (ok) {
+                            if (typeof selectWheel === 'function') selectWheel('');
+                            safeReload();
+                          }
+                        } finally {
+                          setBusyWheelAction(false);
                         }
                       }}
-                      className="text-xs px-3 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 font-semibold flex items-center gap-1"
+                      className="text-xs px-3 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 font-semibold flex items-center gap-1 disabled:opacity-50"
                     >
                       {TrashIcon ? <TrashIcon className="w-3.5 h-3.5" /> : null}
-                      Supprimer
+                      {busyWheelAction ? 'En cours…' : 'Supprimer'}
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* [FORM ROUE] Création dans punishment_wheels */}
+              {/* [FORM ROUE] Création dans punishment_wheels (anti-doublon: busyCreateWheel) */}
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!sb || !String(newWheelName || '').trim()) return;
-                  const { data, error } = await sb
-                    .from('punishment_wheels')
-                    .insert({
-                      goddess_id: goddessId,
-                      name: String(newWheelName).trim(),
-                      is_default: false,
-                      segments: [
-                        { id: 'a', label: 'Option 1', color: '#0d0d10' },
-                        { id: 'b', label: 'Option 2', color: '#d4af37' },
-                      ],
-                    })
-                    .select()
-                    .single();
-                  if (error) return safeToast('Erreur : ' + error.message);
-                  if (typeof setNewWheelName === 'function') setNewWheelName('');
-                  safeToast('Roue créée !');
-                  safeReload(data && data.id);
+                  const cleanName = String(newWheelName || '').trim();
+                  if (!sb || !goddessId || !cleanName || busyCreateWheel) return;
+                  setBusyCreateWheel(true);
+                  try {
+                    const { data, error } = await sb
+                      .from('punishment_wheels')
+                      .insert({
+                        goddess_id: goddessId,
+                        name: cleanName,
+                        is_default: false,
+                        segments: [
+                          { id: 'a', label: 'Option 1', color: '#0d0d10' },
+                          { id: 'b', label: 'Option 2', color: '#d4af37' },
+                        ],
+                      })
+                      .select()
+                      .single();
+                    if (error) return safeToast('Erreur : ' + error.message);
+                    if (typeof setNewWheelName === 'function') setNewWheelName('');
+                    safeToast('Roue créée !');
+                    safeReload(data && data.id);
+                  } finally {
+                    setBusyCreateWheel(false);
+                  }
                 }}
                 className="flex gap-2"
               >
                 <input
                   type="text"
+                  disabled={busyCreateWheel}
                   placeholder="Nouvelle roue..."
                   value={newWheelName}
                   onChange={(e) => setNewWheelName && setNewWheelName(e.target.value)}
-                  className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                  className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm disabled:opacity-50"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold"
+                  disabled={busyCreateWheel}
+                  className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                 >
-                  Créer
+                  {busyCreateWheel ? 'En cours…' : 'Créer'}
                 </button>
               </form>
 
-              {/* [SEGMENTS] Ajout et suppression (min 2 segments) */}
+              {/* [SEGMENTS] Ajout et suppression (anti-doublon: busySegment, min 2 segments) */}
               {activeWheel && (
                 <div className="space-y-3 pt-3 border-t border-[#2c2518]">
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      if (!sb || typeof runSb !== 'function') return;
+                      if (!sb || typeof runSb !== 'function' || busySegment) return;
                       const label = String((newSegment && newSegment.label) || '').trim();
                       if (!label) return;
-                      const updated = [
-                        ...segments,
-                        {
-                          id: 's' + Date.now(),
-                          label,
-                          color: (newSegment && newSegment.color) || '#d4af37',
-                        },
-                      ];
-                      await runSb(
-                        sb
-                          .from('punishment_wheels')
-                          .update({ segments: updated })
-                          .eq('id', activeWheel.id)
-                      );
-                      if (typeof setNewSegment === 'function') {
-                        setNewSegment({ label: '', color: '#d4af37' });
+                      setBusySegment(true);
+                      try {
+                        const updated = [
+                          ...segments,
+                          {
+                            id: 's' + Date.now(),
+                            label,
+                            color: (newSegment && newSegment.color) || '#d4af37',
+                          },
+                        ];
+                        const ok = await runSb(
+                          sb
+                            .from('punishment_wheels')
+                            .update({ segments: updated })
+                            .eq('id', activeWheel.id)
+                        );
+                        if (!ok) return;
+                        if (typeof setNewSegment === 'function') {
+                          setNewSegment({ label: '', color: '#d4af37' });
+                        }
+                        safeReload(activeWheel.id);
+                      } finally {
+                        setBusySegment(false);
                       }
-                      safeReload(activeWheel.id);
                     }}
                     className="flex gap-2"
                   >
                     <input
                       type="text"
+                      disabled={busySegment}
                       placeholder="Ajouter un segment..."
                       value={(newSegment && newSegment.label) || ''}
                       onChange={(e) =>
                         setNewSegment &&
                         setNewSegment((prev) => ({ ...(prev || {}), label: e.target.value }))
                       }
-                      className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                      className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm disabled:opacity-50"
                     />
                     <button
                       type="submit"
-                      className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold"
+                      disabled={busySegment}
+                      className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                     >
-                      +
+                      {busySegment ? '…' : '+'}
                     </button>
                   </form>
 
@@ -473,22 +510,28 @@
                         <span className="truncate pr-2">{seg.label}</span>
                         <button
                           type="button"
+                          disabled={busySegment}
                           onClick={async () => {
-                            if (!sb || typeof runSb !== 'function') return;
+                            if (!sb || typeof runSb !== 'function' || busySegment) return;
                             if (segments.length <= 2) {
                               return safeToast('Minimum 2 segments.');
                             }
-                            await runSb(
-                              sb
-                                .from('punishment_wheels')
-                                .update({
-                                  segments: segments.filter((s) => s.id !== seg.id),
-                                })
-                                .eq('id', activeWheel.id)
-                            );
-                            safeReload(activeWheel.id);
+                            setBusySegment(true);
+                            try {
+                              const ok = await runSb(
+                                sb
+                                  .from('punishment_wheels')
+                                  .update({
+                                    segments: segments.filter((s) => s.id !== seg.id),
+                                  })
+                                  .eq('id', activeWheel.id)
+                              );
+                              if (ok) safeReload(activeWheel.id);
+                            } finally {
+                              setBusySegment(false);
+                            }
                           }}
-                          className="text-[#9e947f] hover:text-rose-400 shrink-0"
+                          className="text-[#9e947f] hover:text-rose-400 disabled:opacity-50 shrink-0"
                         >
                           {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
                         </button>
@@ -500,23 +543,37 @@
             </section>
           )}
 
-          {/* [ONGLET: Punitions] Modèles prédéfinis (punishment_presets) */}
+          {/* [ONGLET: Punitions] Modèles prédéfinis (anti-doublon: busyAddPreset, busyDeletePresetId) */}
           {goddessPanel === 'presets' && (
             <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
               <h3 className="font-editorial font-bold text-xl">Modèles de punitions</h3>
-              <form onSubmit={handleAddPreset} className="flex gap-2">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (busyAddPreset || typeof handleAddPreset !== 'function') return;
+                  setBusyAddPreset(true);
+                  try {
+                    await handleAddPreset(e);
+                  } finally {
+                    setBusyAddPreset(false);
+                  }
+                }}
+                className="flex gap-2"
+              >
                 <input
                   type="text"
+                  disabled={busyAddPreset}
                   placeholder="Ex: Tribut 20€, Silence 24h..."
                   value={newPresetLabel}
                   onChange={(e) => setNewPresetLabel && setNewPresetLabel(e.target.value)}
-                  className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                  className="flex-1 bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm disabled:opacity-50"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold"
+                  disabled={busyAddPreset}
+                  className="px-4 py-2 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
                 >
-                  Ajouter
+                  {busyAddPreset ? 'En cours…' : 'Ajouter'}
                 </button>
               </form>
 
@@ -524,25 +581,42 @@
                 <p className="text-xs text-[#9e947f]">Aucun modèle enregistré.</p>
               ) : (
                 <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
-                  {presets.map((pr) => (
-                    <div
-                      key={pr.id}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] text-sm"
-                    >
-                      <span className="truncate pr-2">{pr.label}</span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!sb || typeof runSb !== 'function') return;
-                          await runSb(sb.from('punishment_presets').delete().eq('id', pr.id));
-                          safeReload();
-                        }}
-                        className="text-[#9e947f] hover:text-rose-400 shrink-0"
+                  {presets.map((pr) => {
+                    const isDeletingPreset = busyDeletePresetId === pr.id;
+                    return (
+                      <div
+                        key={pr.id}
+                        className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#070708] border border-[#2c2518] text-sm"
                       >
-                        {TrashIcon ? <TrashIcon className="w-4 h-4" /> : 'Suppr.'}
-                      </button>
-                    </div>
-                  ))}
+                        <span className="truncate pr-2">{pr.label}</span>
+                        <button
+                          type="button"
+                          disabled={isDeletingPreset}
+                          onClick={async () => {
+                            if (!sb || typeof runSb !== 'function' || isDeletingPreset) return;
+                            setBusyDeletePresetId(pr.id);
+                            try {
+                              const ok = await runSb(
+                                sb.from('punishment_presets').delete().eq('id', pr.id)
+                              );
+                              if (ok) safeReload();
+                            } finally {
+                              setBusyDeletePresetId((prev) => (prev === pr.id ? null : prev));
+                            }
+                          }}
+                          className="text-[#9e947f] hover:text-rose-400 disabled:opacity-50 shrink-0"
+                        >
+                          {isDeletingPreset ? (
+                            <span className="text-[10px]">…</span>
+                          ) : TrashIcon ? (
+                            <TrashIcon className="w-4 h-4" />
+                          ) : (
+                            'Suppr.'
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -651,12 +725,12 @@
                                 );
                                 safeReload();
                               } finally {
-                                setBusyLogId(null);
+                                setBusyLogId((prev) => (prev === log.id ? null : prev));
                               }
                             }}
                             className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-800/60 text-rose-200 font-bold disabled:opacity-50"
                           >
-                            Refuser
+                            {isBusy ? 'En cours…' : 'Refuser'}
                           </button>
                         )}
 
@@ -684,12 +758,12 @@
                               );
                               safeReload();
                             } finally {
-                              setBusyLogId(null);
+                              setBusyLogId((prev) => (prev === log.id ? null : prev));
                             }
                           }}
                           className="px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 font-bold disabled:opacity-50"
                         >
-                          Valider
+                          {isBusy ? 'En cours…' : 'Valider'}
                         </button>
                       </div>
                     </div>
@@ -751,7 +825,7 @@
       );
     }
 
-   // [VUE CHIEN] Regroupement À faire / En attente + Validées
+    // [VUE CHIEN] Regroupement À faire / En attente + Validées
     const activeDogLogs = logs.filter((l) => l.status !== 'validated');
     const validatedDogLogs = logs.filter((l) => l.status === 'validated');
     const dogAwaitingCount = activeDogLogs.filter((l) => l.status === 'dog_done').length;
@@ -836,7 +910,7 @@
                           );
                           safeReload();
                         } finally {
-                          setBusyLogId(null);
+                          setBusyLogId((prev) => (prev === log.id ? null : prev));
                         }
                       }}
                       className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
