@@ -1,5 +1,5 @@
 // [CACHE PWA] Incrémenter à chaque déploiement majeur pour purger les anciens caches
-const CACHE_NAME = 'regence-cache-v50';
+const CACHE_NAME = 'regence-cache-v51';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
