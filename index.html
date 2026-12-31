@@ -2858,7 +2858,7 @@
         { id: 'home', label: 'Accueil', icon: Icons.Home, badge: goddessActionCount },
         { id: 'tasks', label: 'Tâches', icon: Icons.CheckCircle, badge: pendingReviewsCount + missedPendingDecisions.length + pendingRandomForGoddess.length },
         { id: 'rewards', label: 'Récompenses', icon: Icons.Award, badge: pendingRedemptions.length },
-        { id: 'wheel', label: 'Roue', icon: Icons.Disc, badge: pendingSpins.length + dogDonePunishmentsCount },
+       { id: 'wheel', label: 'Roue', icon: Icons.Disc, badge: pendingSpins.length + dogDonePunishmentsCount, badgeTone: dogDonePunishmentsCount > 0 ? 'emerald' : 'gold' },
         { id: 'goddess_space', label: 'Déesse', icon: Icons.Crown },
         { id: 'accounting', label: 'Compta', icon: Icons.TrendingUp, badge: pendingPaymentsCount },
       ] : [
