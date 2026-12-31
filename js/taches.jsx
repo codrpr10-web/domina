@@ -478,7 +478,7 @@
       );
     };
 
-    const renderDogCardWithState = (inst, isHistory) => {
+   const renderDogCardWithState = (inst, isHistory) => {
       const state = inst?._dogTaskState || getDogTaskState(inst, todayKey);
       const card = typeof renderDogTaskCard === 'function' ? renderDogTaskCard(inst, isHistory, state) : null;
       if (!card) return null;
@@ -491,26 +491,30 @@
         ? HelpCircleIcon
         : AlertCircleIcon;
 
+      const showOverlayBadge = !state.isOverdue;
+
       return (
         <div
           key={inst.id ?? `${inst.template_id}-${inst.date_label}`}
-          className={`relative ${!isHistory && !state.canSubmit ? 'pointer-events-none opacity-90' : ''}`}
+          className={`relative overflow-hidden rounded-3xl ${!isHistory && !state.canSubmit ? 'pointer-events-none opacity-95' : ''}`}
         >
-          <span
-            className={`pointer-events-none absolute top-3 right-3 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
-              state.isValidated
-                ? 'bg-emerald-950/90 border-emerald-700/60 text-emerald-300'
-                : state.isRejected || state.isPastDay || state.isOverdue
-                ? 'bg-rose-950/90 border-rose-800/60 text-rose-300'
-                : state.isPendingValidation
-                ? 'bg-amber-950/90 border-amber-700/60 text-amber-300'
-                : 'bg-[#1f190c]/95 border-[#d4af37]/50 text-[#e7c86b]'
-            }`}
-          >
-            {StatusIcon && <StatusIcon className="w-3 h-3 shrink-0" />}
-            <span>{state.statusLabel}</span>
-          </span>
-          <div className="pr-24">
+          {showOverlayBadge && (
+            <span
+              className={`pointer-events-none absolute top-3.5 right-3.5 z-10 px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+                state.isValidated
+                  ? 'bg-emerald-950/90 border-emerald-700/60 text-emerald-300'
+                  : state.isRejected || state.isPastDay
+                  ? 'bg-rose-950/90 border-rose-800/60 text-rose-300'
+                  : state.isPendingValidation
+                  ? 'bg-amber-950/90 border-amber-700/60 text-amber-300'
+                  : 'bg-[#1f190c]/95 border-[#d4af37]/50 text-[#e7c86b]'
+              }`}
+            >
+              {StatusIcon && <StatusIcon className="w-3 h-3 shrink-0" />}
+              <span>{state.statusLabel}</span>
+            </span>
+          )}
+          <div className={showOverlayBadge ? '[&>div]:pr-24' : undefined}>
             {card}
           </div>
         </div>
