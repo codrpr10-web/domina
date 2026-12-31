@@ -126,7 +126,7 @@
     );
   }
 
-  function AppBottomNav(props) {
+ function AppBottomNav(props) {
     const { navItems, activeTab, setActiveTab, Icons } = props || {};
     const I = Icons || window.Icons || {};
     const fallbackIcon = I.RefreshCw || I.Refresh || I.Home || null;
@@ -140,6 +140,12 @@
               (item.icon && typeof I[item.icon] === 'function' && I[item.icon]) ||
               fallbackIcon;
             const active = activeTab === item.id;
+
+            const badgeClass =
+              item.badgeTone === 'emerald'
+                ? 'bg-emerald-500 text-[#051b11] border border-emerald-300/70'
+                : 'gold-btn';
+
             return (
               <button
                 key={item.id}
@@ -157,8 +163,10 @@
                 <div className="relative">
                   {renderIcon(IconComp, 'w-5 h-5')}
                   {item.badge > 0 && (
-                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full gold-btn text-[9px] font-extrabold flex items-center justify-center tabular-nums">
-                      {item.badge}
+                    <span
+                      className={`absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-extrabold flex items-center justify-center tabular-nums ${badgeClass}`}
+                    >
+                      {item.badge > 99 ? '99+' : item.badge}
                     </span>
                   )}
                 </div>
