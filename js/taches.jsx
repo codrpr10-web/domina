@@ -140,7 +140,24 @@
     if (freq === 'once') return 'Une seule fois';
     return 'Tous les jours';
   }
+function formatFrequencyCompact(freqLabel) {
+    const raw = String(freqLabel || '').trim();
+    if (!raw) return '';
+    if (/^tous les jours$/i.test(raw)) return 'Quotidien';
+    return raw;
+  }
 
+  function formatTaskMeta(inst, freqLabel) {
+    const deadline = String(inst?.deadline_time || '').slice(0, 5);
+    const pts = Number(inst?.points_reward || 0);
+    const freq = formatFrequencyCompact(freqLabel);
+    const parts = [];
+    if (deadline) parts.push(`Échéance ${deadline}`);
+    if (pts > 0) parts.push(`+${pts} pts`);
+    if (freq) parts.push(freq);
+    return parts.join(' · ');
+  }
+  
   // ==================== COMPOSANT PRINCIPAL ====================
   const TasksSection = ({
     isGoddess,
@@ -545,23 +562,37 @@
             </div>
           </div>
 
-          {visibleRandomTasks.length > 0 && (
-            <section className="space-y-2.5">
-              {renderSectionHeader({ icon: ZapIcon, iconClass: 'text-[#e7c86b]', title: 'Ordres surprises', count: visibleRandomTasks.length })}
-              <div className="space-y-2.5">{visibleRandomTasks.map((item) => renderRandomTaskCard?.(item))}</div>
-            </section>
-          )}
+         {visibleRandomTasks.length > 0 && (
+        <section className="border-t border-[#2c2518]/70 pt-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {ZapIcon && <ZapIcon className="w-4 h-4 text-[#e7c86b] shrink-0" />}
+              <h3 className="text-sm font-bold text-[#f7f3e8]">Ordres surprises</h3>
+            </div>
+            <span className="text-xs text-[#9e947f] tabular-nums">{visibleRandomTasks.length}</span>
+          </div>
+          <div className="space-y-2.5">
+            {visibleRandomTasks.map((item) => renderRandomTaskCard?.(item))}
+          </div>
+        </section>
+      )}
 
-          <section className="space-y-2.5">
-            {renderSectionHeader({ icon: ClockIcon, iconClass: 'text-[#e5c158]', title: 'Mes Tâches', count: safeActiveDogTasks.length })}
-            {safeActiveDogTasks.length === 0 ? (
-              <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
-                Aucune tâche pour le moment.
-              </div>
-            ) : (
-              safeActiveDogTasks.map((inst) => renderDogCardWithState(inst, false))
-            )}
-          </section>
+      <section className="border-t border-[#2c2518]/70 pt-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {ClockIcon && <ClockIcon className="w-4 h-4 text-[#e5c158] shrink-0" />}
+            <h3 className="text-sm font-bold text-[#f7f3e8]">Mes Tâches</h3>
+          </div>
+          <span className="text-xs text-[#9e947f] tabular-nums">{safeActiveDogTasks.length}</span>
+        </div>
+        {safeActiveDogTasks.length === 0 ? (
+          <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
+            Aucune tâche pour le moment.
+          </div>
+        ) : (
+          safeActiveDogTasks.map((inst) => renderDogCardWithState(inst, false))
+        )}
+      </section>
 
           {CollapsibleHistory && (
             <CollapsibleHistory
