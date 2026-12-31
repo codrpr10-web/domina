@@ -60,9 +60,37 @@
       : [];
     const redemptionsList = Array.isArray(pendingRedemptions) ? pendingRedemptions : [];
 
-    // [MODIF QUEUE] Verrous locaux anti-double clic par item
     const [busyActionKey, setBusyActionKey] = React.useState(null);
     const nowMs = Date.now();
+
+    const getRawId = (raw) =>
+      raw ? raw.id || raw.task_instance_id || raw.instance_id || null : null;
+
+    const extractVerdictEntry = (entry) => {
+      if (!entry) return null;
+      if (typeof entry === 'string') return { verdict: entry, title: '' };
+      if (typeof entry === 'object' && entry.verdict) {
+        return { verdict: entry.verdict, title: entry.title || '' };
+      }
+      return null;
+    };
+
+    const renderVerdictBanner = (key, title, verdict) => {
+      const isOk = verdict === 'validated';
+      return (
+        <div
+          key={key}
+          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
+            isOk
+              ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+              : 'bg-rose-950/60 border-rose-800/50 text-rose-200'
+          }`}
+        >
+          <span className="truncate">{title || 'Tâche'}</span>
+          <span className="shrink-0">{isOk ? 'Validée ✓' : 'Refusée'}</span>
+        </div>
+      );
+    };
 
     const safeToast = (msg) => {
       if (typeof showToast === 'function') showToast(msg);
@@ -118,7 +146,6 @@
     const UsersIcon = Icons && Icons.Users ? Icons.Users : null;
     const UserMinusIcon = Icons && Icons.UserMinus ? Icons.UserMinus : null;
 
-    // [MODIF QUEUE] Pastilles de type adoucies pour éviter la surcharge visuelle
     const typeBadgeMap = {
       missed: {
         label: 'Hors délai',
@@ -146,9 +173,27 @@
       },
     };
 
+    const activeIds = new Set(
+      filteredQueue
+        .map((it) => {
+          const rawId = getRawId(it.raw);
+          if (!rawId) return null;
+          return it.kind === 'surprise' ? `rnd_${rawId}` : rawId;
+        })
+        .filter(Boolean)
+    );
+
+    const orphanVerdicts = Object.entries(recentTaskVerdicts || {})
+      .map(([id, rawEntry]) => {
+        const parsed = extractVerdictEntry(rawEntry);
+        if (!parsed || activeIds.has(id)) return null;
+        return { id, verdict: parsed.verdict, title: parsed.title };
+      })
+      .filter(Boolean);
+
     return (
       <div className="space-y-6">
-        {/* [MODIF HERO] */}
+        {/* HERO */}
         <div className="p-5 rounded-3xl bg-gradient-to-br from-[#221a09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/40 space-y-3 shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
           <div className="text-[10px] uppercase tracking-[0.24em] text-[#d4af37] font-bold">
             Accueil • Salon Déesse
@@ -175,12 +220,10 @@
           </div>
         </div>
 
-        {/* [MODIF KPIS] */}
+        {/* KPIS */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
-            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">
-              Encaissé
-            </div>
+            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Encaissé</div>
             <div className="text-2xl font-extrabold text-[#e7c86b] mt-1 tabular-nums">
               {(accounting && accounting.total) || 0} €
             </div>
@@ -192,24 +235,20 @@
             </div>
           </div>
           <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
-            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">
-              À traiter
-            </div>
+            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">À traiter</div>
             <div className="text-2xl font-extrabold text-rose-400 mt-1 tabular-nums">
               {goddessActionCount}
             </div>
           </div>
           <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
-            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">
-              Envies prio.
-            </div>
+            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Envies prio.</div>
             <div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">
               {urgentWishlistCount}
             </div>
           </div>
         </div>
 
-        {/* [MODIF QUEUE] */}
+        {/* FILE À TRAITER */}
         <section className="space-y-3">
           {renderHeader(
             AlertIcon,
@@ -246,6 +285,14 @@
             </select>
           </div>
 
+          {orphanVerdicts.length > 0 && (
+            <div className="space-y-2">
+              {orphanVerdicts.map((v) =>
+                renderVerdictBanner(`flash_${v.id}`, v.title, v.verdict)
+              )}
+            </div>
+          )}
+
           {filteredQueue.length === 0 ? (
             <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center">
               Rien à traiter sur ce filtre.
@@ -257,28 +304,26 @@
                   label: item.kind,
                   cls: 'bg-[#18181d] border-[#3d321c] text-[#e7c86b]',
                 };
+                const rawId = getRawId(item.raw);
+                const verdictKey =
+                  item.kind === 'surprise' && rawId ? `rnd_${rawId}` : rawId;
+                const parsedVerdict = verdictKey
+                  ? extractVerdictEntry(recentTaskVerdicts[verdictKey])
+                  : null;
+
+                if (parsedVerdict) {
+                  return renderVerdictBanner(
+                    `${item.id}_done`,
+                    parsedVerdict.title || item.title,
+                    parsedVerdict.verdict
+                  );
+                }
+
                 const isValidating =
                   item.kind === 'proof' &&
-                  item.raw &&
-                  taskBusyMap[item.raw.id] === 'validating';
+                  rawId &&
+                  taskBusyMap[rawId] === 'validating';
                 const isItemBusy = busyActionKey === item.id || isValidating;
-              const recentVerdict = item.raw ? recentTaskVerdicts[item.raw.id] : null;
-if (recentVerdict) {
-  const isOk = recentVerdict === 'validated';
-  return (
-    <div
-      key={`${item.id}_done`}
-      className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
-        isOk
-          ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
-          : 'bg-rose-950/60 border-rose-800/50 text-rose-200'
-      }`}
-    >
-      <span className="truncate">{item.title}</span>
-      <span className="shrink-0">{isOk ? 'Validée ✓' : 'Refusée'}</span>
-    </div>
-  );
-}
 
                 const isSurpriseExpired =
                   item.kind === 'surprise' &&
@@ -306,7 +351,9 @@ if (recentVerdict) {
                       <div className="font-bold text-sm text-[#f7f3e8] truncate">
                         {item.title}
                       </div>
-                      <div className="text-xs text-[#9e947f] mt-0.5 tabular-nums">{item.subtitle}</div>
+                      <div className="text-xs text-[#9e947f] mt-0.5 tabular-nums">
+                        {item.subtitle}
+                      </div>
                     </div>
 
                     {item.kind === 'proof' && item.raw && item.raw.proof_path && (
@@ -320,9 +367,9 @@ if (recentVerdict) {
                       </button>
                     )}
 
-                    {item.kind === 'proof' && item.raw && taskErrorMap[item.raw.id] && (
+                    {item.kind === 'proof' && rawId && taskErrorMap[rawId] && (
                       <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">
-                        {taskErrorMap[item.raw.id]}
+                        {taskErrorMap[rawId]}
                       </div>
                     )}
 
@@ -561,7 +608,7 @@ if (recentVerdict) {
           )}
         </section>
 
-        {/* [MODIF SANCTIONS & DOGS] */}
+        {/* CODE D'INVITATION */}
         <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
@@ -581,6 +628,7 @@ if (recentVerdict) {
           </div>
         </section>
 
+        {/* SANCTIONS */}
         {dogs.length > 0 && (
           <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -639,6 +687,7 @@ if (recentVerdict) {
           </section>
         )}
 
+        {/* CHIENS LIÉS */}
         {dogs.length > 0 && (
           <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
             <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37] flex items-center gap-1.5">
