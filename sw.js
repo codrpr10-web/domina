@@ -1,4 +1,5 @@
-const CACHE_NAME = 'regence-cache-v49';
+// [CACHE PWA] Incrémenter à chaque déploiement majeur pour purger les anciens caches
+const CACHE_NAME = 'regence-cache-v50';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -6,6 +7,7 @@ const ASSETS_TO_CACHE = [
   './icon-notif-v2.png',
 ];
 
+// [INDEXEDDB] Persistance des préférences de notification côté Service Worker
 const DB_NAME = 'regence_sw_db';
 const STORE_NAME = 'prefs';
 const PREFS_KEY = 'notif_prefs';
@@ -67,6 +69,7 @@ async function loadPrefsFromIdb() {
   }
 }
 
+// [LIFECYCLE] Installation & pré-cache des assets critiques
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
@@ -74,6 +77,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
+// [LIFECYCLE] Purge des anciens caches + chargement préférences + prise de contrôle
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
@@ -89,15 +93,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// [MESSAGES] Réception des préférences de notif & mise à jour forcée optionnelle
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data) return;
+  if (data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
   if (data.type === 'NOTIF_PREFS' && data.prefs && typeof data.prefs === 'object') {
     notifPrefs = { ...DEFAULT_PREFS, ...data.prefs };
     event.waitUntil(savePrefsToIdb(notifPrefs));
   }
 });
 
+// [FETCH] Network-first pour HTML, cache-first avec mise en cache pour les assets locaux
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
@@ -113,10 +123,12 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const response = await fetch(event.request);
-          const copy = response.clone();
-          event.waitUntil(
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy))
-          );
+          if (response && response.ok) {
+            const copy = response.clone();
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy))
+            );
+          }
           return response;
         } catch (_) {
           return (await caches.match('./index.html')) || Response.error();
@@ -132,7 +144,7 @@ self.addEventListener('fetch', (event) => {
       if (cached) return cached;
       try {
         const response = await fetch(event.request);
-        if (response && response.status === 200) {
+        if (response && response.ok) {
           const copy = response.clone();
           event.waitUntil(
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy))
@@ -146,6 +158,7 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// [PUSH] Affichage des notifications filtrées par catégorie utilisateur
 self.addEventListener('push', (event) => {
   let payload = {};
   if (event.data) {
@@ -185,6 +198,7 @@ self.addEventListener('push', (event) => {
   );
 });
 
+// [DEEP-LINK] Focus ou ouverture de l'app au clic sur une notification
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const info = event.notification.data || {};
