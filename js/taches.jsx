@@ -478,7 +478,7 @@
       );
     };
 
-  const renderDogCardWithState = (inst, isHistory) => {
+    const renderDogCardWithState = (inst, isHistory) => {
       const state = inst?._dogTaskState || getDogTaskState(inst, todayKey);
       const card = typeof renderDogTaskCard === 'function' ? renderDogTaskCard(inst, isHistory, state) : null;
       if (!card) return null;
@@ -514,7 +514,7 @@
               <span>{state.statusLabel}</span>
             </span>
           )}
-          <div className={showOverlayBadge ? '[&>div]:pr-24' : undefined}>
+          <div className="w-full">
             {card}
           </div>
         </div>
@@ -637,7 +637,7 @@
             }`}
           >
             <div className="text-[10px] uppercase text-[#9e947f]">À faire</div>
-            <div className="text-lg font-extrabold text-[#e7c86b] tabular-nums">{displayCounts.todo}</div>         
+            <div className="text-lg font-extrabold text-[#e7c86b] tabular-nums">{displayCounts.todo}</div>
           </button>
         </section>
 
