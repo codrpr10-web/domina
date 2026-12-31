@@ -2610,7 +2610,7 @@
             setTaskErrorMap((p) => ({ ...p, [inst.id]: 'Erreur : ' + error.message }));
             return;
           }
-          setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, status: 'validated' } : t)));
+          setTaskInstances((prev) => prev.map((t) => (t.id === inst.id ? { ...t, status: 'validated', proof_path: null, signedUrl: null } : t)));
           if (data?.already_done) {
             showToast('Preuve déjà validée.');
           } else {
