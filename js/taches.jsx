@@ -1,6 +1,6 @@
 (() => {
   // [REACT] Hooks locaux du composant tâches & ordres surprises
-  const { useMemo, useState } = window.React || React;
+  const { useMemo, useState, useEffect } = window.React || React;
 
   // ==================== HELPERS DATE & ETATS ====================
   // [DATE] Clé YYYY-MM-DD alignée sur Europe/Paris pour éviter les décalages minuit
@@ -130,8 +130,10 @@
     runSb,
     loadAllData,
   }) => {
-    // [FILTRES & ÉTATS LOCAUX]
+    // [FILTRES & MODALES]
     const [ruleFilterDog, setRuleFilterDog] = useState('all');
+    const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
+    const [showSurpriseModal, setShowSurpriseModal] = useState(false);
 
     // [ANTI-DOUBLON] Verrous locaux (reset garantis via try / finally)
     const [busyCreateTask, setBusyCreateTask] = useState(false); // Publication d'une tâche
@@ -142,6 +144,28 @@
 
     const sbClient = sbProp || window.sb;
     const todayKey = useMemo(() => getParisDateKey(), []);
+
+    // [ACCESSIBILITÉ MODALES] Bloque le scroll arrière-plan et ferme sur Echap (sauf soumission en cours)
+    useEffect(() => {
+      const isModalOpen = showCreateTaskModal || showSurpriseModal;
+      if (!isModalOpen) return;
+
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          if (busyCreateTask || busyAddRule) return;
+          setShowCreateTaskModal(false);
+          setShowSurpriseModal(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }, [showCreateTaskModal, showSurpriseModal, busyCreateTask, busyAddRule]);
 
     // [FILTRE RÈGLES] Règles de tâches filtrées par chien
     const visibleRules = useMemo(() => {
@@ -336,204 +360,497 @@
 
     return (
       <div className="space-y-6">
-        {/* [DÉESSE] Création de tâche (anti-doublon: busyCreateTask) */}
-        <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-          {renderSectionHeader({
-            icon: RepeatIcon,
-            iconClass: 'text-[#e5c158]',
-            title: 'Créer une tâche',
-          })}
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (busyCreateTask || typeof handleCreateTask !== 'function') return;
-              setBusyCreateTask(true);
-              try {
-                await handleCreateTask(e);
-              } finally {
-                setBusyCreateTask(false);
-              }
-            }}
-            className="space-y-3"
+        {/* [DÉESSE] Barre d'actions compacte (ouvre les modales Tâche / Ordres surprises) */}
+        <section className="p-4 rounded-3xl bg-[#111114] border border-[#2c2518] grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowCreateTaskModal(true)}
+            className="py-2.5 px-3 rounded-xl gold-btn text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
           >
-            <input
-              type="text"
-              required
-              placeholder="Titre (ex: Rapport du soir)"
-              value={newTask?.title || ''}
-              onChange={(e) => setNewTask?.((p) => ({ ...(p || {}), title: e.target.value }))}
-              className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
-            />
-            <textarea
-              rows="2"
-              placeholder="Consignes et preuve attendue"
-              value={newTask?.description || ''}
-              onChange={(e) => setNewTask?.((p) => ({ ...(p || {}), description: e.target.value }))}
-              className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
-            />
+            {RepeatIcon && <RepeatIcon className="w-4 h-4 shrink-0" />}
+            <span className="truncate">Créer une tâche</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSurpriseModal(true)}
+            className="py-2.5 px-3 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+          >
+            {ZapIcon && <ZapIcon className="w-4 h-4 shrink-0" />}
+            <span className="truncate">Ordres surprises ({randomTaskRules.length})</span>
+          </button>
+        </section>
 
-            <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2.5">
+        {/* [MODALE DÉESSE] Créer une tâche (anti-doublon: busyCreateTask) */}
+        {showCreateTaskModal && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+            onClick={() => !busyCreateTask && setShowCreateTaskModal(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
-                  Assigner à
-                </span>
+                <h3 className="font-editorial font-bold text-xl flex items-center gap-2">
+                  {RepeatIcon && <RepeatIcon className="w-5 h-5 text-[#e5c158] shrink-0" />}
+                  Créer une tâche
+                </h3>
                 <button
                   type="button"
-                  onClick={toggleSelectAllDogs}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                    allDogsSelected
-                      ? 'gold-btn border-transparent'
-                      : 'bg-[#111114] border-[#3d321c] text-[#e7c86b]'
-                  }`}
+                  disabled={busyCreateTask}
+                  onClick={() => setShowCreateTaskModal(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
                 >
-                  {allDogsSelected ? 'Tous sélectionnés' : 'Tout sélectionner'}
+                  Fermer
                 </button>
               </div>
-              {myDogs.length === 0 ? (
-                <div className="text-xs text-[#9e947f]">Aucun chien associé.</div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {myDogs.map((d) => {
-                    const checked = (newTask?.assignedDogIds || []).includes(d.id);
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => toggleDogSelection?.(d.id)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition inline-flex items-center gap-1.5 ${
-                          checked
-                            ? 'gold-btn border-transparent'
-                            : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:border-[#d4af37]/50'
-                        }`}
-                      >
-                        <span>{checked ? '✓' : '+'}</span>
-                        <span>{d.username}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] text-[#9e947f] block mb-1">Heure limite</label>
-                <input
-                  type="time"
-                  value={newTask?.deadlineTime || '18:00'}
-                  onChange={(e) =>
-                    setNewTask?.((p) => ({ ...(p || {}), deadlineTime: e.target.value }))
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (busyCreateTask || typeof handleCreateTask !== 'function') return;
+                  setBusyCreateTask(true);
+                  try {
+                    const res = await handleCreateTask(e);
+                    if (res !== false) setShowCreateTaskModal(false);
+                  } finally {
+                    setBusyCreateTask(false);
                   }
-                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-[#9e947f] block mb-1">Points gagnés</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={newTask?.pointsReward ?? 25}
-                  onChange={(e) =>
-                    setNewTask?.((p) => ({ ...(p || {}), pointsReward: e.target.value }))
-                  }
-                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2.5">
-              <label className="text-xs font-bold text-[#e7c86b] block">Fréquence</label>
-              <select
-                value={currentFreq}
-                onChange={(e) =>
-                  setNewTask?.((p) => ({ ...(p || {}), frequency: e.target.value }))
-                }
-                className="w-full bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                }}
+                className="space-y-3"
               >
-                <option value="daily">Tous les jours</option>
-                <option value="weekly">Jours précis de la semaine</option>
-                <option value="interval">Tous les X jours</option>
-                <option value="monthly">Une fois par mois</option>
-                <option value="once">Une seule fois (aujourd&apos;hui)</option>
-              </select>
+                <input
+                  type="text"
+                  required
+                  placeholder="Titre (ex: Rapport du soir)"
+                  value={newTask?.title || ''}
+                  onChange={(e) => setNewTask?.((p) => ({ ...(p || {}), title: e.target.value }))}
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+                <textarea
+                  rows="2"
+                  placeholder="Consignes et preuve attendue"
+                  value={newTask?.description || ''}
+                  onChange={(e) =>
+                    setNewTask?.((p) => ({ ...(p || {}), description: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
+                />
 
-              {currentFreq === 'weekly' && (
-                <div className="flex flex-wrap gap-1.5">
-                  {daysOfWeek.map((d) => {
-                    const active = (newTask?.daysOfWeek || []).includes(d.id);
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() =>
-                          setNewTask?.((p) => {
-                            const prev = p || {};
-                            const days = prev.daysOfWeek || [];
-                            return {
-                              ...prev,
-                              daysOfWeek: active
-                                ? days.filter((x) => x !== d.id)
-                                : [...days, d.id],
-                            };
-                          })
+                <div className="p-3 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
+                      Assigner à
+                    </span>
+                    <button
+                      type="button"
+                      onClick={toggleSelectAllDogs}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        allDogsSelected
+                          ? 'gold-btn border-transparent'
+                          : 'bg-[#111114] border-[#3d321c] text-[#e7c86b]'
+                      }`}
+                    >
+                      {allDogsSelected ? 'Tous sélectionnés' : 'Tout sélectionner'}
+                    </button>
+                  </div>
+                  {myDogs.length === 0 ? (
+                    <div className="text-xs text-[#9e947f]">Aucun chien associé.</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {myDogs.map((d) => {
+                        const checked = (newTask?.assignedDogIds || []).includes(d.id);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => toggleDogSelection?.(d.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition inline-flex items-center gap-1.5 ${
+                              checked
+                                ? 'gold-btn border-transparent'
+                                : 'bg-[#111114] border-[#2c2518] text-[#c7bea9] hover:border-[#d4af37]/50'
+                            }`}
+                          >
+                            <span>{checked ? '✓' : '+'}</span>
+                            <span>{d.username}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] text-[#9e947f] block mb-1">Heure limite</label>
+                    <input
+                      type="time"
+                      value={newTask?.deadlineTime || '18:00'}
+                      onChange={(e) =>
+                        setNewTask?.((p) => ({ ...(p || {}), deadlineTime: e.target.value }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-[#9e947f] block mb-1">Points gagnés</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={newTask?.pointsReward ?? 25}
+                      onChange={(e) =>
+                        setNewTask?.((p) => ({ ...(p || {}), pointsReward: e.target.value }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-[#070708] border border-[#2c2518] space-y-2.5">
+                  <label className="text-xs font-bold text-[#e7c86b] block">Fréquence</label>
+                  <select
+                    value={currentFreq}
+                    onChange={(e) =>
+                      setNewTask?.((p) => ({ ...(p || {}), frequency: e.target.value }))
+                    }
+                    className="w-full bg-[#111114] border border-[#2c2518] rounded-xl px-3 py-2 text-sm"
+                  >
+                    <option value="daily">Tous les jours</option>
+                    <option value="weekly">Jours précis de la semaine</option>
+                    <option value="interval">Tous les X jours</option>
+                    <option value="monthly">Une fois par mois</option>
+                    <option value="once">Une seule fois (aujourd&apos;hui)</option>
+                  </select>
+
+                  {currentFreq === 'weekly' && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {daysOfWeek.map((d) => {
+                        const active = (newTask?.daysOfWeek || []).includes(d.id);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() =>
+                              setNewTask?.((p) => {
+                                const prev = p || {};
+                                const days = prev.daysOfWeek || [];
+                                return {
+                                  ...prev,
+                                  daysOfWeek: active
+                                    ? days.filter((x) => x !== d.id)
+                                    : [...days, d.id],
+                                };
+                              })
+                            }
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                              active
+                                ? 'gold-btn border-transparent'
+                                : 'bg-[#111114] border-[#2c2518] text-[#9e947f]'
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {currentFreq === 'interval' && (
+                    <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
+                      <span>Tous les</span>
+                      <input
+                        type="number"
+                        min="2"
+                        max="90"
+                        value={newTask?.intervalDays ?? 3}
+                        onChange={(e) =>
+                          setNewTask?.((p) => ({ ...(p || {}), intervalDays: e.target.value }))
                         }
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
-                          active
-                            ? 'gold-btn border-transparent'
-                            : 'bg-[#111114] border-[#2c2518] text-[#9e947f]'
-                        }`}
+                        className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
+                      />
+                      <span>jours</span>
+                    </div>
+                  )}
+
+                  {currentFreq === 'monthly' && (
+                    <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
+                      <span>Le</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="28"
+                        value={newTask?.dayOfMonth ?? 18}
+                        onChange={(e) =>
+                          setNewTask?.((p) => ({ ...(p || {}), dayOfMonth: e.target.value }))
+                        }
+                        className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
+                      />
+                      <span>de chaque mois</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busyCreateTask}
+                    onClick={() => setShowCreateTaskModal(false)}
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9] disabled:opacity-50"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busyCreateTask}
+                    className="flex-1 py-3 rounded-xl gold-btn text-sm font-extrabold disabled:opacity-50"
+                  >
+                    {busyCreateTask ? 'En cours…' : 'Publier la tâche'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* [MODALE DÉESSE] Ordres surprises (création + règles configurées) */}
+        {showSurpriseModal && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+            onClick={() => !busyAddRule && setShowSurpriseModal(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 rounded-3xl bg-[#111114] border border-[#3d321c] space-y-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-editorial font-bold text-xl flex items-center gap-2">
+                  {ZapIcon && <ZapIcon className="w-5 h-5 text-[#e7c86b] shrink-0" />}
+                  Ordres surprises ({randomTaskRules.length})
+                </h3>
+                <button
+                  type="button"
+                  disabled={busyAddRule}
+                  onClick={() => setShowSurpriseModal(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-xs text-[#c7bea9] disabled:opacity-50"
+                >
+                  Fermer
+                </button>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (busyAddRule || typeof handleCreateRandomTaskRule !== 'function') return;
+                  setBusyAddRule(true);
+                  try {
+                    const res = await handleCreateRandomTaskRule(e);
+                    if (res !== false) setShowSurpriseModal(false);
+                  } finally {
+                    setBusyAddRule(false);
+                  }
+                }}
+                className="space-y-2.5"
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    disabled={myDogs.length === 0}
+                    value={randomRuleForm?.dog_id || myDogs[0]?.id || ''}
+                    onChange={(e) =>
+                      setRandomRuleForm?.((p) => ({ ...(p || {}), dog_id: e.target.value }))
+                    }
+                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs disabled:opacity-50"
+                  >
+                    {myDogs.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.username}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Titre (ex: Photo immédiate)"
+                    value={randomRuleForm?.title || ''}
+                    onChange={(e) =>
+                      setRandomRuleForm?.((p) => ({ ...(p || {}), title: e.target.value }))
+                    }
+                    className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <input
+                  type="text"
+                  placeholder="Consigne courte"
+                  value={randomRuleForm?.description || ''}
+                  onChange={(e) =>
+                    setRandomRuleForm?.((p) => ({ ...(p || {}), description: e.target.value }))
+                  }
+                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-4 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[#9e947f] block mb-1">Début</label>
+                    <input
+                      type="time"
+                      value={randomRuleForm?.window_start || '09:00'}
+                      onChange={(e) =>
+                        setRandomRuleForm?.((p) => ({ ...(p || {}), window_start: e.target.value }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#9e947f] block mb-1">Fin</label>
+                    <input
+                      type="time"
+                      value={randomRuleForm?.window_end || '21:00'}
+                      onChange={(e) =>
+                        setRandomRuleForm?.((p) => ({ ...(p || {}), window_end: e.target.value }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#9e947f] block mb-1">Durée (m)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={randomRuleForm?.duration_minutes ?? 30}
+                      onChange={(e) =>
+                        setRandomRuleForm?.((p) => ({
+                          ...(p || {}),
+                          duration_minutes: e.target.value,
+                        }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#9e947f] block mb-1">Points</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={randomRuleForm?.points_reward ?? 10}
+                      onChange={(e) =>
+                        setRandomRuleForm?.((p) => ({
+                          ...(p || {}),
+                          points_reward: e.target.value,
+                        }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-[#c7bea9]">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(randomRuleForm?.require_proof)}
+                    onChange={(e) =>
+                      setRandomRuleForm?.((p) => ({
+                        ...(p || {}),
+                        require_proof: e.target.checked,
+                      }))
+                    }
+                    className="accent-[#d4af37]"
+                  />
+                  <span>Preuve photo obligatoire</span>
+                </label>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busyAddRule}
+                    onClick={() => setShowSurpriseModal(false)}
+                    className="px-4 py-2.5 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs font-semibold text-[#c7bea9] disabled:opacity-50"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={myDogs.length === 0 || busyAddRule}
+                    className="flex-1 py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
+                  >
+                    {busyAddRule ? 'En cours…' : "Ajouter l'ordre surprise"}
+                  </button>
+                </div>
+              </form>
+
+              {randomTaskRules.length > 0 && (
+                <div className="space-y-2 pt-3 border-t border-[#2c2518]">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
+                    Règles enregistrées
+                  </div>
+                  {randomTaskRules.map((rule) => {
+                    const dog = myDogs.find((d) => d.id === rule.dog_id);
+                    const isTriggering = busyTriggerRuleId === rule.id;
+                    const isDeleting = busyDeleteRuleId === rule.id;
+                    return (
+                      <div
+                        key={rule.id}
+                        className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
                       >
-                        {d.label}
-                      </button>
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#f7f3e8] truncate">{rule.title}</div>
+                          <div className="text-[11px] text-[#9e947f]">
+                            {dog?.username || 'Chien'} • {rule.window_start}-{rule.window_end} •{' '}
+                            {rule.duration_minutes}m • +{rule.points_reward} pts
+                            {rule.require_proof ? ' • Photo' : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isTriggering || isDeleting}
+                            onClick={async () => {
+                              if (isTriggering || typeof evaluateRandomTasks !== 'function') return;
+                              setBusyTriggerRuleId(rule.id);
+                              try {
+                                await evaluateRandomTasks({ forceTriggerRuleId: rule.id });
+                              } finally {
+                                setBusyTriggerRuleId((prev) => (prev === rule.id ? null : prev));
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[10px] font-bold disabled:opacity-50"
+                          >
+                            {isTriggering ? 'En cours…' : 'Déclencher'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isDeleting || isTriggering}
+                            onClick={async () => {
+                              if (isDeleting || !sbClient || !runSb) return;
+                              if (!window.confirm('Supprimer cette règle surprise ?')) return;
+                              setBusyDeleteRuleId(rule.id);
+                              try {
+                                const ok = await runSb(
+                                  sbClient.from('random_task_rules').delete().eq('id', rule.id),
+                                  'Règle supprimée.'
+                                );
+                                if (ok) loadAllData?.(false);
+                              } finally {
+                                setBusyDeleteRuleId((prev) => (prev === rule.id ? null : prev));
+                              }
+                            }}
+                            className="p-1.5 text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
+                          >
+                            {isDeleting ? (
+                              <span className="text-[10px]">…</span>
+                            ) : (
+                              TrashIcon && <TrashIcon className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
               )}
-
-              {currentFreq === 'interval' && (
-                <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
-                  <span>Tous les</span>
-                  <input
-                    type="number"
-                    min="2"
-                    max="90"
-                    value={newTask?.intervalDays ?? 3}
-                    onChange={(e) =>
-                      setNewTask?.((p) => ({ ...(p || {}), intervalDays: e.target.value }))
-                    }
-                    className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
-                  />
-                  <span>jours</span>
-                </div>
-              )}
-
-              {currentFreq === 'monthly' && (
-                <div className="flex items-center gap-2 text-xs text-[#c7bea9]">
-                  <span>Le</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="28"
-                    value={newTask?.dayOfMonth ?? 18}
-                    onChange={(e) =>
-                      setNewTask?.((p) => ({ ...(p || {}), dayOfMonth: e.target.value }))
-                    }
-                    className="w-16 bg-[#111114] border border-[#2c2518] rounded-lg px-2 py-1 text-center font-bold"
-                  />
-                  <span>de chaque mois</span>
-                </div>
-              )}
             </div>
-
-            <button
-              type="submit"
-              disabled={busyCreateTask}
-              className="w-full py-3 rounded-xl gold-btn text-sm font-extrabold disabled:opacity-50"
-            >
-              {busyCreateTask ? 'En cours…' : 'Publier la tâche'}
-            </button>
-          </form>
-        </section>
+          </div>
+        )}
 
         {/* [DÉESSE] Règles configurées (anti-doublon: busyDeleteTemplateId) */}
         {taskTemplates.length > 0 && (
@@ -600,200 +917,6 @@
             })}
           </section>
         )}
-
-        {/* [ORDRES SURPRISES] Formulaire + liste des règles (anti-doublon: busyAddRule, busyTriggerRuleId, busyDeleteRuleId) */}
-        <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
-          {renderSectionHeader({
-            icon: ZapIcon,
-            iconClass: 'text-[#e7c86b]',
-            title: 'Ordres surprises',
-            count: randomTaskRules.length,
-          })}
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (busyAddRule || typeof handleCreateRandomTaskRule !== 'function') return;
-              setBusyAddRule(true);
-              try {
-                await handleCreateRandomTaskRule(e);
-              } finally {
-                setBusyAddRule(false);
-              }
-            }}
-            className="space-y-2.5"
-          >
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                disabled={myDogs.length === 0}
-                value={randomRuleForm?.dog_id || myDogs[0]?.id || ''}
-                onChange={(e) =>
-                  setRandomRuleForm?.((p) => ({ ...(p || {}), dog_id: e.target.value }))
-                }
-                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs disabled:opacity-50"
-              >
-                {myDogs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.username}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                required
-                placeholder="Titre (ex: Photo immédiate)"
-                value={randomRuleForm?.title || ''}
-                onChange={(e) =>
-                  setRandomRuleForm?.((p) => ({ ...(p || {}), title: e.target.value }))
-                }
-                className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-            <input
-              type="text"
-              placeholder="Consigne courte"
-              value={randomRuleForm?.description || ''}
-              onChange={(e) =>
-                setRandomRuleForm?.((p) => ({ ...(p || {}), description: e.target.value }))
-              }
-              className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-xs"
-            />
-            <div className="grid grid-cols-4 gap-2">
-              <div>
-                <label className="text-[10px] text-[#9e947f] block mb-1">Début</label>
-                <input
-                  type="time"
-                  value={randomRuleForm?.window_start || '09:00'}
-                  onChange={(e) =>
-                    setRandomRuleForm?.((p) => ({ ...(p || {}), window_start: e.target.value }))
-                  }
-                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-[#9e947f] block mb-1">Fin</label>
-                <input
-                  type="time"
-                  value={randomRuleForm?.window_end || '21:00'}
-                  onChange={(e) =>
-                    setRandomRuleForm?.((p) => ({ ...(p || {}), window_end: e.target.value }))
-                  }
-                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-[#9e947f] block mb-1">Durée (m)</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={randomRuleForm?.duration_minutes ?? 30}
-                  onChange={(e) =>
-                    setRandomRuleForm?.((p) => ({ ...(p || {}), duration_minutes: e.target.value }))
-                  }
-                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-[#9e947f] block mb-1">Points</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={randomRuleForm?.points_reward ?? 10}
-                  onChange={(e) =>
-                    setRandomRuleForm?.((p) => ({ ...(p || {}), points_reward: e.target.value }))
-                  }
-                  className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-2 py-1.5 text-xs"
-                />
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-[#c7bea9]">
-              <input
-                type="checkbox"
-                checked={Boolean(randomRuleForm?.require_proof)}
-                onChange={(e) =>
-                  setRandomRuleForm?.((p) => ({ ...(p || {}), require_proof: e.target.checked }))
-                }
-                className="accent-[#d4af37]"
-              />
-              <span>Preuve photo obligatoire</span>
-            </label>
-            <button
-              type="submit"
-              disabled={myDogs.length === 0 || busyAddRule}
-              className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
-            >
-              {busyAddRule ? 'En cours…' : "Ajouter l'ordre surprise"}
-            </button>
-          </form>
-
-          {randomTaskRules.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-[#2c2518]">
-              {randomTaskRules.map((rule) => {
-                const dog = myDogs.find((d) => d.id === rule.dog_id);
-                const isTriggering = busyTriggerRuleId === rule.id;
-                const isDeleting = busyDeleteRuleId === rule.id;
-                return (
-                  <div
-                    key={rule.id}
-                    className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-bold text-[#f7f3e8] truncate">{rule.title}</div>
-                      <div className="text-[11px] text-[#9e947f]">
-                        {dog?.username || 'Chien'} • {rule.window_start}-{rule.window_end} •{' '}
-                        {rule.duration_minutes}m • +{rule.points_reward} pts
-                        {rule.require_proof ? ' • Photo' : ''}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isTriggering || isDeleting}
-                        onClick={async () => {
-                          if (isTriggering || typeof evaluateRandomTasks !== 'function') return;
-                          setBusyTriggerRuleId(rule.id);
-                          try {
-                            await evaluateRandomTasks({ forceTriggerRuleId: rule.id });
-                          } finally {
-                            setBusyTriggerRuleId((prev) => (prev === rule.id ? null : prev));
-                          }
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[10px] font-bold disabled:opacity-50"
-                      >
-                        {isTriggering ? 'En cours…' : 'Déclencher'}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isDeleting || isTriggering}
-                        onClick={async () => {
-                          if (isDeleting || !sbClient || !runSb) return;
-                          if (!window.confirm('Supprimer cette règle surprise ?')) return;
-                          setBusyDeleteRuleId(rule.id);
-                          try {
-                            const ok = await runSb(
-                              sbClient.from('random_task_rules').delete().eq('id', rule.id),
-                              'Règle supprimée.'
-                            );
-                            if (ok) loadAllData?.(false);
-                          } finally {
-                            setBusyDeleteRuleId((prev) => (prev === rule.id ? null : prev));
-                          }
-                        }}
-                        className="p-1.5 text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
-                      >
-                        {isDeleting ? (
-                          <span className="text-[10px]">…</span>
-                        ) : (
-                          TrashIcon && <TrashIcon className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
 
         {/* [DÉESSE] Ordres surprises actifs */}
         {visibleRandomTasks.length > 0 && (
@@ -871,3 +994,8 @@
 
   window.TasksSection = TasksSection;
 })();
+```[cite: 2]
+
+### Vérification rapide
+1. Côté Déesse, clique sur **Créer une tâche** puis **Ordres surprises** : les deux modales s'ouvrent, ferment sur **Échap** ou **Annuler** et bloquent le scroll arrière-plan[cite: 2].
+2. Vérifie que `handleCreateTask` et `handleCreateRandomTaskRule` ne ferment pas la modale si elles retournent `false` en cas d'erreur de validation[cite: 2].
