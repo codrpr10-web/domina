@@ -21,6 +21,38 @@
       .slice(0, 10);
   }
 
+  function getParisTimeHM(date = new Date()) {
+    try {
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Paris',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(date);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isDeadlinePassed(inst, todayKey) {
+    const dateLabel = String(inst?.date_label || '').slice(0, 10);
+    if (!dateLabel || !todayKey) return false;
+    if (dateLabel < todayKey) return true;
+    if (dateLabel > todayKey) return false;
+
+    const rawDeadline = String(
+      inst?.deadline_time || inst?.deadline || inst?.due_time || ''
+    ).trim();
+    const match = rawDeadline.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return false;
+
+    const deadlineHM = `${String(match[1]).padStart(2, '0')}:${match[2]}`;
+    const nowHM = getParisTimeHM();
+    if (!nowHM) return false;
+
+    return nowHM > deadlineHM;
+  }
+
   function getDogTaskState(inst, todayKey) {
     const dateLabel = String(inst?.date_label || '').slice(0, 10);
     const isPastDay = Boolean(dateLabel && todayKey && dateLabel < todayKey);
@@ -31,6 +63,7 @@
         statusLabel: 'Réalisée',
         canSubmit: false,
         isPastDay,
+        isOverdue: false,
         isPendingValidation: false,
         isValidated: true,
         isRejected: false,
@@ -43,6 +76,7 @@
         statusLabel: 'Refusée',
         canSubmit: false,
         isPastDay,
+        isOverdue: false,
         isPendingValidation: false,
         isValidated: false,
         isRejected: true,
@@ -55,6 +89,7 @@
         statusLabel: 'En attente',
         canSubmit: false,
         isPastDay,
+        isOverdue: false,
         isPendingValidation: true,
         isValidated: false,
         isRejected: false,
@@ -62,15 +97,22 @@
       };
     }
 
-    if (isPastDay || inst?.is_overdue || status === 'missed') {
+    const isPendingStatus = status === 'pending' || status === 'todo';
+    const isOverdueByTime = isPendingStatus && isDeadlinePassed(inst, todayKey);
+    const isOverdue = Boolean(
+      isPastDay || isOverdueByTime || inst?.is_overdue || status === 'missed'
+    );
+
+    if (isOverdue) {
       return {
-        statusLabel: 'En retard',
+        statusLabel: isPastDay ? 'En retard' : 'Heure dépassée',
         canSubmit: false,
-        isPastDay: true,
+        isPastDay,
+        isOverdue: true,
         isPendingValidation: false,
         isValidated: false,
         isRejected: false,
-        isReadOnlyHistory: true,
+        isReadOnlyHistory: isPastDay,
       };
     }
 
@@ -78,6 +120,7 @@
       statusLabel: 'À faire',
       canSubmit: true,
       isPastDay: false,
+      isOverdue: false,
       isPendingValidation: false,
       isValidated: false,
       isRejected: false,
@@ -158,16 +201,21 @@
     const todayKey = useMemo(() => getParisDateKey(), []);
     const safeToast = (msg) => { if (typeof showToast === 'function') showToast(msg); };
 
-   const [lastUnfilteredCounts, setLastUnfilteredCounts] = useState(null);
+    const [lastUnfilteredCounts, setLastUnfilteredCounts] = useState(null);
+
+    const hasExplicitSourceList =
+      (Array.isArray(allGoddessTasks) && allGoddessTasks.length > 0) ||
+      (Array.isArray(goddessTasks) && goddessTasks.length > 0);
 
     const taskCounts = useMemo(() => {
-      const sourceList = Array.isArray(allGoddessTasks)
-        ? allGoddessTasks
-        : Array.isArray(goddessTasks)
-        ? goddessTasks
-        : Array.isArray(filteredGoddessTasks)
-        ? filteredGoddessTasks
-        : [];
+      const sourceList =
+        Array.isArray(allGoddessTasks) && allGoddessTasks.length > 0
+          ? allGoddessTasks
+          : Array.isArray(goddessTasks) && goddessTasks.length > 0
+          ? goddessTasks
+          : Array.isArray(filteredGoddessTasks)
+          ? filteredGoddessTasks
+          : [];
 
       const scopedList =
         taskDogFilter && taskDogFilter !== 'all'
@@ -186,8 +234,10 @@
         const st = String(inst?.status || '').toLowerCase();
         const dateLabel = String(inst?.date_label || '').slice(0, 10);
         const isPastPending = Boolean(
-          dateLabel && todayKey && dateLabel < todayKey && st === 'pending'
+          dateLabel && todayKey && dateLabel < todayKey && (st === 'pending' || st === 'todo')
         );
+        const isOverdueByTime =
+          (st === 'pending' || st === 'todo') && isDeadlinePassed(inst, todayKey);
 
         if (st === 'submitted' || st === 'pending_validation') {
           submitted += 1;
@@ -195,10 +245,11 @@
           st === 'missed' ||
           st === 'rejected' ||
           inst?.is_overdue ||
-          isPastPending
+          isPastPending ||
+          isOverdueByTime
         ) {
           missed += 1;
-        } else if (st === 'pending') {
+        } else if (st === 'pending' || st === 'todo') {
           todo += 1;
         }
       }
@@ -213,12 +264,10 @@
     }, [taskStatusFilter, taskCounts]);
 
     const displayCounts =
-      taskStatusFilter !== 'all' &&
-      !Array.isArray(allGoddessTasks) &&
-      !Array.isArray(goddessTasks) &&
-      lastUnfilteredCounts
+      taskStatusFilter !== 'all' && !hasExplicitSourceList && lastUnfilteredCounts
         ? lastUnfilteredCounts
         : taskCounts;
+
     const openSurpriseModal = () => {
       const preferredDogId =
         (ruleFilterDog && ruleFilterDog !== 'all' ? ruleFilterDog : null) ||
@@ -328,7 +377,12 @@
       for (const [key, inst] of historyMap.entries()) {
         const dateLabel = String(inst?.date_label || '').slice(0, 10);
         const st = String(inst?.status || '').toLowerCase();
-        const isTodayIssue = dateLabel === todayKey && (inst?._dogTaskState?.isRejected || st === 'missed' || Boolean(inst?.is_overdue));
+        const isTodayIssue =
+          dateLabel === todayKey &&
+          (inst?._dogTaskState?.isRejected ||
+            inst?._dogTaskState?.isOverdue ||
+            st === 'missed' ||
+            Boolean(inst?.is_overdue));
         if (isTodayIssue && !activeMap.has(key)) activeMap.set(key, inst);
       }
 
@@ -429,7 +483,13 @@
       const card = typeof renderDogTaskCard === 'function' ? renderDogTaskCard(inst, isHistory, state) : null;
       if (!card) return null;
 
-      const StatusIcon = state.isValidated ? CheckCircleIcon : state.isRejected ? XCircleIcon : state.isPendingValidation ? HelpCircleIcon : AlertCircleIcon;
+      const StatusIcon = state.isValidated
+        ? CheckCircleIcon
+        : state.isRejected
+        ? XCircleIcon
+        : state.isPendingValidation
+        ? HelpCircleIcon
+        : AlertCircleIcon;
 
       return (
         <div key={inst.id ?? `${inst.template_id}-${inst.date_label}`} className="space-y-1.5">
@@ -439,7 +499,7 @@
               className={`px-2 py-0.5 rounded-full font-bold border inline-flex items-center gap-1 ${
                 state.isValidated
                   ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
-                  : state.isRejected || state.isPastDay
+                  : state.isRejected || state.isPastDay || state.isOverdue
                   ? 'bg-rose-950/70 border-rose-800/50 text-rose-300'
                   : state.isPendingValidation
                   ? 'bg-amber-950/70 border-amber-700/50 text-amber-300'
@@ -459,7 +519,9 @@
 
     // ==================== VUE CHIEN ====================
     if (!isGoddess) {
-      const pendingDogCount = safeActiveDogTasks.filter((t) => t._dogTaskState?.canSubmit).length;
+      const pendingDogCount = safeActiveDogTasks.filter(
+        (t) => t._dogTaskState?.canSubmit && !t._dogTaskState?.isOverdue
+      ).length;
       const waitingDogCount = safeActiveDogTasks.filter((t) => t._dogTaskState?.isPendingValidation).length;
 
       return (
