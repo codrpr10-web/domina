@@ -1,6 +1,7 @@
 (() => {
   const { useMemo, useState } = window.React || React;
 
+  // ==================== HELPERS DATE & ETATS ====================
   function getParisDateKey(date = new Date()) {
     try {
       const parts = new Intl.DateTimeFormat('fr-CA', {
@@ -21,6 +22,7 @@
       .slice(0, 10);
   }
 
+  // Calcule le statut affichable et si le chien peut encore soumettre
   function getDogTaskState(inst, todayKey) {
     const dateLabel = String(inst?.date_label || '').slice(0, 10);
     const isPastDay = Boolean(dateLabel && todayKey && dateLabel < todayKey);
@@ -85,6 +87,7 @@
     };
   }
 
+  // ==================== COMPOSANT PRINCIPAL ====================
   const TasksSection = ({
     isGoddess,
     myDogs = [],
@@ -125,10 +128,18 @@
     runSb,
     loadAllData,
   }) => {
+    // [FILTRES & ETATS LOCAUX]
     const [ruleFilterDog, setRuleFilterDog] = useState('all');
+
+    // [ANTI-DOUBLON] Etats locaux pour les ordres surprises (reset via try / finally)
+    const [busyAddRule, setBusyAddRule] = useState(false); // Creation regle surprise
+    const [busyTriggerRuleId, setBusyTriggerRuleId] = useState(null); // Declenchement manuel (par rule.id)
+    const [busyDeleteRuleId, setBusyDeleteRuleId] = useState(null); // Suppression regle (par rule.id)
+
     const sbClient = sbProp || window.sb;
     const todayKey = useMemo(() => getParisDateKey(), []);
 
+    // [REGLE FILTRE] Regles configurees filtrees par chien
     const visibleRules = useMemo(() => {
       if (ruleFilterDog === 'all') return taskTemplates;
       return taskTemplates.filter((tpl) => {
@@ -140,6 +151,7 @@
       });
     }, [taskTemplates, ruleFilterDog, getTemplateTargetDogs, myDogs]);
 
+    // [NORMALISATION] Fusionne actifs / historique / refus / hors delai sans doublons
     const { safeActiveDogTasks, safeHistoryDogTasks } = useMemo(() => {
       const activeList = Array.isArray(activeDogTasks) ? activeDogTasks : [];
       const historyList = Array.isArray(historyDogTasks) ? historyDogTasks : [];
@@ -182,14 +194,11 @@
           activeMap.set(key, inst);
         }
         // Conserve aussi les tâches hors délai (missed / is_overdue) du jour dans Mes Tâches
-      for (const [key, inst] of historyMap.entries()) {
-        const dateLabel = String(inst?.date_label || '').slice(0, 10);
         const st = String(inst?.status || '').toLowerCase();
         const isMissedToday = dateLabel === todayKey && (st === 'missed' || Boolean(inst?.is_overdue));
         if (isMissedToday && !activeMap.has(key)) {
           activeMap.set(key, inst);
         }
-      }
       }
 
       const active = Array.from(activeMap.values()).sort((a, b) =>
@@ -202,6 +211,7 @@
       return { safeActiveDogTasks: active, safeHistoryDogTasks: history };
     }, [activeDogTasks, historyDogTasks, todayKey]);
 
+    // [ICONES]
     const RepeatIcon = Icons?.Repeat;
     const ZapIcon = Icons?.Zap;
     const ClockIcon = Icons?.Clock;
@@ -214,6 +224,7 @@
     const renderSectionHeader = (props) =>
       typeof SectionHeader === 'function' ? <SectionHeader {...props} /> : null;
 
+    // [CARTE CHIEN] Badge de statut + verrouillage visuel si non soumettable
     const renderDogCardWithState = (inst, isHistory) => {
       const state = inst?._dogTaskState || getDogTaskState(inst, todayKey);
       const card =
@@ -261,9 +272,11 @@
       );
     };
 
+    // ==================== VUE CHIEN ====================
     if (!isGoddess) {
       return (
         <div className="space-y-6">
+          {/* [CHIEN] Ordres surprises actifs (actions internes gerees par renderRandomTaskCard) */}
           {visibleRandomTasks.length > 0 && (
             <section className="space-y-2.5">
               {renderSectionHeader({
@@ -278,6 +291,7 @@
             </section>
           )}
 
+          {/* [CHIEN] Taches du jour */}
           {renderSectionHeader({
             icon: ClockIcon,
             iconClass: 'text-[#e5c158]',
@@ -293,6 +307,7 @@
             safeActiveDogTasks.map((inst) => renderDogCardWithState(inst, false))
           )}
 
+          {/* [CHIEN] Historique */}
           {CollapsibleHistory && (
             <CollapsibleHistory
               title="Historique des tâches"
@@ -312,10 +327,12 @@
       );
     }
 
+    // ==================== VUE GODDESS ====================
     const currentFreq = newTask?.frequency || 'daily';
 
     return (
       <div className="space-y-6">
+        {/* [GODDESS] Creation de tache */}
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
           {renderSectionHeader({
             icon: RepeatIcon,
@@ -498,6 +515,7 @@
           </form>
         </section>
 
+        {/* [GODDESS] Regles configurees */}
         {taskTemplates.length > 0 && (
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -549,6 +567,7 @@
           </section>
         )}
 
+        {/* [ORDRES SURPRISES] Formulaire + liste des regles (anti-doublon: busyAddRule, busyTriggerRuleId, busyDeleteRuleId) */}
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-4">
           {renderSectionHeader({
             icon: ZapIcon,
@@ -556,7 +575,20 @@
             title: 'Ordres surprises',
             count: randomTaskRules.length,
           })}
-          <form onSubmit={handleCreateRandomTaskRule} className="space-y-2.5">
+          {/* [ORDRES SURPRISES] Creation (verrou: busyAddRule) */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busyAddRule || typeof handleCreateRandomTaskRule !== 'function') return;
+              setBusyAddRule(true);
+              try {
+                await handleCreateRandomTaskRule(e);
+              } finally {
+                setBusyAddRule(false);
+              }
+            }}
+            className="space-y-2.5"
+          >
             <div className="grid grid-cols-2 gap-2">
               <select
                 disabled={myDogs.length === 0}
@@ -653,10 +685,10 @@
             </label>
             <button
               type="submit"
-              disabled={myDogs.length === 0}
+              disabled={myDogs.length === 0 || busyAddRule}
               className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
             >
-              Ajouter l&apos;ordre surprise
+              {busyAddRule ? 'En cours…' : "Ajouter l'ordre surprise"}
             </button>
           </form>
 
@@ -664,6 +696,8 @@
             <div className="space-y-2 pt-2 border-t border-[#2c2518]">
               {randomTaskRules.map((rule) => {
                 const dog = myDogs.find((d) => d.id === rule.dog_id);
+                const isTriggering = busyTriggerRuleId === rule.id;
+                const isDeleting = busyDeleteRuleId === rule.id;
                 return (
                   <div
                     key={rule.id}
@@ -678,27 +712,49 @@
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {/* [ORDRES SURPRISES] Bouton Declencher (verrou: busyTriggerRuleId) */}
                       <button
                         type="button"
-                        onClick={() => evaluateRandomTasks?.({ forceTriggerRuleId: rule.id })}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[10px] font-bold"
-                      >
-                        Déclencher
-                      </button>
-                      <button
-                        type="button"
+                        disabled={isTriggering || isDeleting}
                         onClick={async () => {
-                          if (!window.confirm('Supprimer cette règle surprise ?')) return;
-                          if (!sbClient || !runSb) return;
-                          await runSb(
-                            sbClient.from('random_task_rules').delete().eq('id', rule.id),
-                            'Règle supprimée.'
-                          );
-                          loadAllData?.(false);
+                          if (isTriggering || typeof evaluateRandomTasks !== 'function') return;
+                          setBusyTriggerRuleId(rule.id);
+                          try {
+                            await evaluateRandomTasks({ forceTriggerRuleId: rule.id });
+                          } finally {
+                            setBusyTriggerRuleId((prev) => (prev === rule.id ? null : prev));
+                          }
                         }}
-                        className="p-1.5 text-[#9e947f] hover:text-rose-400"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[10px] font-bold disabled:opacity-50"
                       >
-                        {TrashIcon && <TrashIcon className="w-3.5 h-3.5" />}
+                        {isTriggering ? 'En cours…' : 'Déclencher'}
+                      </button>
+
+                      {/* [ORDRES SURPRISES] Bouton Supprimer regle (confirmation + verrou: busyDeleteRuleId) */}
+                      <button
+                        type="button"
+                        disabled={isDeleting || isTriggering}
+                        onClick={async () => {
+                          if (isDeleting || !sbClient || !runSb) return;
+                          if (!window.confirm('Supprimer cette règle surprise ?')) return;
+                          setBusyDeleteRuleId(rule.id);
+                          try {
+                            const ok = await runSb(
+                              sbClient.from('random_task_rules').delete().eq('id', rule.id),
+                              'Règle supprimée.'
+                            );
+                            if (ok) loadAllData?.(false);
+                          } finally {
+                            setBusyDeleteRuleId((prev) => (prev === rule.id ? null : prev));
+                          }
+                        }}
+                        className="p-1.5 text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
+                      >
+                        {isDeleting ? (
+                          <span className="text-[10px]">…</span>
+                        ) : (
+                          TrashIcon && <TrashIcon className="w-3.5 h-3.5" />
+                        )}
                       </button>
                     </div>
                   </div>
@@ -708,6 +764,7 @@
           )}
         </section>
 
+        {/* [GODDESS] Ordres surprises actifs */}
         {visibleRandomTasks.length > 0 && (
           <section className="space-y-2.5">
             {renderSectionHeader({
@@ -722,6 +779,7 @@
           </section>
         )}
 
+        {/* [GODDESS] Taches actives + filtres */}
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="font-editorial font-bold text-xl">
@@ -760,6 +818,7 @@
           )}
         </section>
 
+        {/* [GODDESS] Historique */}
         {CollapsibleHistory && (
           <CollapsibleHistory
             title="Historique des tâches"
