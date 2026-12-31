@@ -994,8 +994,4 @@
 
   window.TasksSection = TasksSection;
 })();
-```[cite: 2]
 
-### Vérification rapide
-1. Côté Déesse, clique sur **Créer une tâche** puis **Ordres surprises** : les deux modales s'ouvrent, ferment sur **Échap** ou **Annuler** et bloquent le scroll arrière-plan[cite: 2].
-2. Vérifie que `handleCreateTask` et `handleCreateRandomTaskRule` ne ferment pas la modale si elles retournent `false` en cas d'erreur de validation[cite: 2].
