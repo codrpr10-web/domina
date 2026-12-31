@@ -751,93 +751,132 @@
       );
     }
 
-    // [VUE CHIEN] Liste des punitions + déclaration effectuée (dog_done)
+   // [VUE CHIEN] Regroupement À faire / En attente + Validées
+    const activeDogLogs = logs.filter((l) => l.status !== 'validated');
+    const validatedDogLogs = logs.filter((l) => l.status === 'validated');
+    const dogAwaitingCount = activeDogLogs.filter((l) => l.status === 'dog_done').length;
+
     return (
       <div className="space-y-6">
         <section className="space-y-3">
-          {renderHeader(
-            ShieldIcon,
-            'text-rose-400',
-            'Punitions sur votre profil',
-            logs.length
-          )}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            {renderHeader(
+              ShieldIcon,
+              'text-rose-400',
+              'Punitions à faire / en attente',
+              activeDogLogs.length
+            )}
+            {dogAwaitingCount > 0 && (
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b] font-bold">
+                {dogAwaitingCount} attente Déesse
+              </span>
+            )}
+          </div>
+
           <p className="text-xs text-[#9e947f]">
-            La roue est lancée uniquement par la Déesse. Vos punitions attribuées
-            apparaissent ici.
+            La roue est lancée uniquement par la Déesse. Vos punitions actives et en
+            attente de validation apparaissent ici.
           </p>
 
-          {logs.length === 0 ? (
+          {activeDogLogs.length === 0 ? (
             <div className="p-6 text-center text-sm text-[#9e947f] bg-[#111114] rounded-2xl border border-[#2c2518]">
-              Aucune punition enregistrée.
+              Aucune punition à faire ou en attente.
             </div>
           ) : (
-            logs.map((log) => (
-              <div
-                key={log.id}
-                className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-sm text-rose-300">{log.result}</div>
-                    <div className="text-xs text-[#9e947f] mt-0.5">
+            activeDogLogs.map((log) => {
+              const isBusy = busyLogId === log.id;
+              return (
+                <div
+                  key={log.id}
+                  className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm text-rose-300">{log.result}</div>
+                      <div className="text-xs text-[#9e947f] mt-0.5">
+                        {log.reason} • {log.date_label}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${
+                        log.status === 'dog_done'
+                          ? 'bg-[#1f190c] text-[#e7c86b]'
+                          : 'bg-rose-950/70 text-rose-200'
+                      }`}
+                    >
+                      {log.status === 'dog_done' ? 'Attente Déesse' : 'En cours'}
+                    </span>
+                  </div>
+
+                  {log.status !== 'dog_done' && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        if (!sb || typeof runSb !== 'function' || isBusy) return;
+                        setBusyLogId(log.id);
+                        try {
+                          const ok = await runSb(
+                            sb
+                              .from('punishment_logs')
+                              .update({ status: 'dog_done' })
+                              .eq('id', log.id),
+                            'Punition déclarée effectuée.'
+                          );
+                          if (!ok) return;
+                          await safeNotify(
+                            goddessId,
+                            `${
+                              currentUser && currentUser.username
+                                ? currentUser.username
+                                : 'Un chien'
+                            } a déclaré avoir effectué la punition "${log.result}".`,
+                            'punishment',
+                            `pun-done-${log.id}`
+                          );
+                          safeReload();
+                        } finally {
+                          setBusyLogId(null);
+                        }
+                      }}
+                      className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
+                    >
+                      {isBusy ? 'Envoi...' : 'Marquer comme effectuée'}
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </section>
+
+        {renderHistory(
+          'Punitions validées',
+          validatedDogLogs.length,
+          Boolean(historyOpen && historyOpen.dogPunishments),
+          () => toggleHistory && toggleHistory('dogPunishments'),
+          'text-emerald-300',
+          validatedDogLogs.length === 0 ? (
+            <p className="text-xs text-[#9e947f]">Aucune punition validée.</p>
+          ) : (
+            <div className="space-y-2">
+              {validatedDogLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-rose-300 truncate">{log.result}</div>
+                    <div className="text-[#9e947f] truncate">
                       {log.reason} • {log.date_label}
                     </div>
                   </div>
-                  <span
-                    className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${
-                      log.status === 'validated'
-                        ? 'bg-emerald-950/70 text-emerald-300'
-                        : log.status === 'dog_done'
-                        ? 'bg-[#1f190c] text-[#e7c86b]'
-                        : 'bg-rose-950/70 text-rose-200'
-                    }`}
-                  >
-                    {log.status === 'validated'
-                      ? 'Validée'
-                      : log.status === 'dog_done'
-                      ? 'Attente Déesse'
-                      : 'En cours'}
-                  </span>
+                  <span className="text-emerald-400 font-bold shrink-0">Validée</span>
                 </div>
-
-                {log.status !== 'validated' && log.status !== 'dog_done' && (
-                  <button
-                    type="button"
-                    disabled={busyLogId === log.id}
-                    onClick={async () => {
-                      if (!sb || typeof runSb !== 'function' || busyLogId === log.id) return;
-                      setBusyLogId(log.id);
-                      try {
-                        const ok = await runSb(
-                          sb
-                            .from('punishment_logs')
-                            .update({ status: 'dog_done' })
-                            .eq('id', log.id),
-                          'Punition déclarée effectuée.'
-                        );
-                        if (!ok) return;
-                        await safeNotify(
-                          goddessId,
-                          `${
-                            currentUser && currentUser.username ? currentUser.username : 'Un chien'
-                          } a déclaré avoir effectué la punition "${log.result}".`,
-                          'punishment',
-                          `pun-done-${log.id}`
-                        );
-                        safeReload();
-                      } finally {
-                        setBusyLogId(null);
-                      }
-                    }}
-                    className="w-full py-2.5 rounded-xl gold-btn text-xs font-extrabold disabled:opacity-50"
-                  >
-                    Marquer comme effectuée
-                  </button>
-                )}
-              </div>
-            ))
-          )}
-        </section>
+              ))}
+            </div>
+          )
+        )}
       </div>
     );
   }
