@@ -2734,6 +2734,24 @@ const flashTaskVerdict = (taskId, verdict, durationMs = 1800) => {
         const needsDecision = isMissedChoicePending(inst) || (inst.status === 'pending' && isTaskPastDeadline(inst));
         const badge = needsDecision ? 'bg-rose-950/70 text-rose-200' : ({ pending: 'bg-[#18181d] text-[#c7bea9]', submitted: 'bg-amber-950/70 text-amber-300', validated: 'bg-emerald-950/70 text-emerald-300', rejected: 'bg-rose-950/70 text-rose-200', missed: 'bg-[#18181d] text-[#9e947f]' }[inst.status]);
         const isValidating = taskBusyMap[inst.id] === 'validating';
+          // [MODIF VERDICT] Affiche brièvement Validée / Refusée avant disparition de la carte
+const recentVerdict = inst && recentTaskVerdicts ? recentTaskVerdicts[inst.id] : null;
+if (recentVerdict) {
+  const isOk = recentVerdict === 'validated';
+  return (
+    <div
+      key={`task_done_${inst.id}`}
+      className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
+        isOk
+          ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+          : 'bg-rose-950/60 border-rose-800/50 text-rose-200'
+      }`}
+    >
+      <span className="truncate">{inst.title || 'Tâche'}</span>
+      <span className="shrink-0">{isOk ? 'Validée ✓' : 'Refusée'}</span>
+    </div>
+  );
+}
         const pendingDaysCount = isHistory ? 0 : scopedAllTasks.filter((t) =>
           t.dog_id === inst.dog_id &&
           t.template_id === inst.template_id &&
