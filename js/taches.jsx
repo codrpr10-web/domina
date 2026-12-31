@@ -3,7 +3,6 @@
   const { useMemo, useState, useEffect } = window.React || React;
 
   // ==================== HELPERS DATE & ETATS ====================
-  // [DATE] Clé YYYY-MM-DD alignée sur Europe/Paris pour éviter les décalages minuit
   function getParisDateKey(date = new Date()) {
     try {
       const parts = new Intl.DateTimeFormat('fr-CA', {
@@ -24,7 +23,6 @@
       .slice(0, 10);
   }
 
-  // [ÉTAT CHIEN] Calcule le badge affichable et si le chien peut encore soumettre une preuve
   function getDogTaskState(inst, todayKey) {
     const dateLabel = String(inst?.date_label || '').slice(0, 10);
     const isPastDay = Boolean(dateLabel && todayKey && dateLabel < todayKey);
@@ -89,6 +87,13 @@
     };
   }
 
+  function getPausedDogIds(rule) {
+    if (Array.isArray(rule?.paused_dog_ids)) {
+      return rule.paused_dog_ids.filter(Boolean);
+    }
+    return [];
+  }
+
   // ==================== COMPOSANT PRINCIPAL ====================
   const TasksSection = ({
     isGoddess,
@@ -129,6 +134,7 @@
     sb: sbProp,
     runSb,
     loadAllData,
+    showToast,
   }) => {
     // [FILTRES & MODALES]
     const [ruleFilterDog, setRuleFilterDog] = useState('all');
@@ -136,16 +142,94 @@
     const [showSurpriseModal, setShowSurpriseModal] = useState(false);
 
     // [ANTI-DOUBLON] Verrous locaux (reset garantis via try / finally)
-    const [busyCreateTask, setBusyCreateTask] = useState(false); // Publication d'une tâche
-    const [busyDeleteTemplateId, setBusyDeleteTemplateId] = useState(null); // Suppression règle tâche (par tpl.id)
-    const [busyAddRule, setBusyAddRule] = useState(false); // Création règle surprise
-    const [busyTriggerRuleId, setBusyTriggerRuleId] = useState(null); // Déclenchement manuel (par rule.id)
-    const [busyDeleteRuleId, setBusyDeleteRuleId] = useState(null); // Suppression règle surprise (par rule.id)
+    const [busyCreateTask, setBusyCreateTask] = useState(false);
+    const [busyDeleteTemplateId, setBusyDeleteTemplateId] = useState(null);
+    const [busyPauseKey, setBusyPauseKey] = useState(null);
+    const [busyAddRule, setBusyAddRule] = useState(false);
+    const [busyTriggerRuleId, setBusyTriggerRuleId] = useState(null);
+    const [busyDeleteRuleId, setBusyDeleteRuleId] = useState(null);
 
     const sbClient = sbProp || window.sb;
     const todayKey = useMemo(() => getParisDateKey(), []);
 
-    // [ACCESSIBILITÉ MODALES] Bloque le scroll arrière-plan et ferme sur Echap (sauf soumission en cours)
+    const safeToast = (msg) => {
+      if (typeof showToast === 'function') showToast(msg);
+    };
+
+    // [COMPTEUR PREUVES] Nombre de soumissions en attente sur les tâches actives
+    const pendingProofCount = useMemo(() => {
+      const list = Array.isArray(filteredGoddessTasks) ? filteredGoddessTasks : [];
+      return list.filter((inst) => {
+        const st = String(inst?.status || '').toLowerCase();
+        return st === 'submitted' || st === 'pending_validation';
+      }).length;
+    }, [filteredGoddessTasks]);
+
+    // [OUVERTURE MODALE ORDRES SURPRISES] Pré-remplit le chien actif selon les filtres en cours
+    const openSurpriseModal = () => {
+      const preferredDogId =
+        (ruleFilterDog && ruleFilterDog !== 'all' ? ruleFilterDog : null) ||
+        (taskDogFilter && taskDogFilter !== 'all' ? taskDogFilter : null) ||
+        myDogs[0]?.id ||
+        '';
+      if (preferredDogId && typeof setRandomRuleForm === 'function') {
+        setRandomRuleForm((prev) => ({
+          ...(prev || {}),
+          dog_id: prev?.dog_id || preferredDogId,
+        }));
+      }
+      setShowSurpriseModal(true);
+    };
+
+    // [PAUSE / REPRISE] Bascule la pause pour un chien précis ou pour toute la règle
+    const toggleRulePause = async ({ table, rule, dogId = null }) => {
+      const key = `${table}:${rule.id}:${dogId || 'all'}`;
+      if (!sbClient || busyPauseKey === key) return;
+      setBusyPauseKey(key);
+      try {
+        const currentPaused = getPausedDogIds(rule);
+        let payload;
+        let toastMsg;
+
+        if (dogId) {
+          const exists = currentPaused.includes(dogId);
+          const nextPaused = exists
+            ? currentPaused.filter((id) => id !== dogId)
+            : [...currentPaused, dogId];
+          payload = { paused_dog_ids: nextPaused };
+          toastMsg = exists ? 'Règle réactivée pour ce chien.' : 'Règle mise en pause pour ce chien.';
+        } else {
+          const nextActive = rule.is_active === false ? true : false;
+          payload = { is_active: nextActive };
+          toastMsg = nextActive ? 'Règle réactivée.' : 'Règle mise en pause.';
+        }
+
+        const { error } = await sbClient.from(table).update(payload).eq('id', rule.id);
+        if (error) {
+          if (dogId && /paused_dog_ids/i.test(error.message || '')) {
+            safeToast('Colonne paused_dog_ids absente en base : pause globale utilisée.');
+            const nextActive = rule.is_active === false ? true : false;
+            const fallback = await sbClient
+              .from(table)
+              .update({ is_active: nextActive })
+              .eq('id', rule.id);
+            if (fallback.error) {
+              safeToast('Erreur : ' + fallback.error.message);
+              return;
+            }
+          } else {
+            safeToast('Erreur : ' + error.message);
+            return;
+          }
+        }
+        safeToast(toastMsg);
+        await loadAllData?.(false);
+      } finally {
+        setBusyPauseKey((prev) => (prev === key ? null : prev));
+      }
+    };
+
+    // [ACCESSIBILITÉ MODALES] Bloque le scroll arrière-plan et ferme sur Echap
     useEffect(() => {
       const isModalOpen = showCreateTaskModal || showSurpriseModal;
       if (!isModalOpen) return;
@@ -215,7 +299,6 @@
         }
       }
 
-      // Conserve les tâches refusées ou hors délai du jour dans Mes Tâches (cumul des décisions)
       for (const [key, inst] of historyMap.entries()) {
         const dateLabel = String(inst?.date_label || '').slice(0, 10);
         if (dateLabel === todayKey && inst?._dogTaskState?.isRejected && !activeMap.has(key)) {
@@ -252,7 +335,6 @@
     const renderSectionHeader = (props) =>
       typeof SectionHeader === 'function' ? <SectionHeader {...props} /> : null;
 
-    // [CARTE CHIEN] Badge d'état + verrouillage visuel si non soumettable
     const renderDogCardWithState = (inst, isHistory) => {
       const state = inst?._dogTaskState || getDogTaskState(inst, todayKey);
       const card =
@@ -304,7 +386,6 @@
     if (!isGoddess) {
       return (
         <div className="space-y-6">
-          {/* [CHIEN] Ordres surprises actifs */}
           {visibleRandomTasks.length > 0 && (
             <section className="space-y-2.5">
               {renderSectionHeader({
@@ -319,7 +400,6 @@
             </section>
           )}
 
-          {/* [CHIEN] Tâches du jour */}
           {renderSectionHeader({
             icon: ClockIcon,
             iconClass: 'text-[#e5c158]',
@@ -335,7 +415,6 @@
             safeActiveDogTasks.map((inst) => renderDogCardWithState(inst, false))
           )}
 
-          {/* [CHIEN] Historique */}
           {CollapsibleHistory && (
             <CollapsibleHistory
               title="Historique des tâches"
@@ -372,7 +451,7 @@
           </button>
           <button
             type="button"
-            onClick={() => setShowSurpriseModal(true)}
+            onClick={openSurpriseModal}
             className="py-2.5 px-3 rounded-xl bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
           >
             {ZapIcon && <ZapIcon className="w-4 h-4 shrink-0" />}
@@ -380,7 +459,7 @@
           </button>
         </section>
 
-        {/* [MODALE DÉESSE] Créer une tâche (anti-doublon: busyCreateTask) */}
+        {/* [MODALE DÉESSE] Créer une tâche */}
         {showCreateTaskModal && (
           <div
             className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -614,7 +693,7 @@
           </div>
         )}
 
-        {/* [MODALE DÉESSE] Ordres surprises (création + règles configurées) */}
+        {/* [MODALE DÉESSE] Ordres surprises */}
         {showSurpriseModal && (
           <div
             className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -784,64 +863,96 @@
                   </div>
                   {randomTaskRules.map((rule) => {
                     const dog = myDogs.find((d) => d.id === rule.dog_id);
+                    const isPausedGlobal = rule.is_active === false;
+                    const pausedDogs = getPausedDogIds(rule);
+                    const isDogPaused = rule.dog_id ? pausedDogs.includes(rule.dog_id) : false;
                     const isTriggering = busyTriggerRuleId === rule.id;
                     const isDeleting = busyDeleteRuleId === rule.id;
+                    const isTogglingPause =
+                      busyPauseKey === `random_task_rules:${rule.id}:all` ||
+                      busyPauseKey === `random_task_rules:${rule.id}:${rule.dog_id || 'all'}`;
+
                     return (
                       <div
                         key={rule.id}
-                        className="p-3 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
+                        className={`p-3 rounded-xl bg-[#070708] border border-[#2c2518] space-y-2 text-xs ${
+                          isPausedGlobal || isDogPaused ? 'opacity-65' : ''
+                        }`}
                       >
-                        <div className="min-w-0">
-                          <div className="font-bold text-[#f7f3e8] truncate">{rule.title}</div>
-                          <div className="text-[11px] text-[#9e947f]">
-                            {dog?.username || 'Chien'} • {rule.window_start}-{rule.window_end} •{' '}
-                            {rule.duration_minutes}m • +{rule.points_reward} pts
-                            {rule.require_proof ? ' • Photo' : ''}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#f7f3e8] truncate">
+                              {rule.title}{' '}
+                              {(isPausedGlobal || isDogPaused) && (
+                                <span className="text-[10px] text-amber-300 font-semibold">
+                                  · En pause
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#9e947f]">
+                              {dog?.username || 'Chien'} • {rule.window_start}-{rule.window_end} •{' '}
+                              {rule.duration_minutes}m • +{rule.points_reward} pts
+                              {rule.require_proof ? ' • Photo' : ''}
+                            </div>
                           </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={isTriggering || isDeleting}
-                            onClick={async () => {
-                              if (isTriggering || typeof evaluateRandomTasks !== 'function') return;
-                              setBusyTriggerRuleId(rule.id);
-                              try {
-                                await evaluateRandomTasks({ forceTriggerRuleId: rule.id });
-                              } finally {
-                                setBusyTriggerRuleId((prev) => (prev === rule.id ? null : prev));
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isTogglingPause || isTriggering || isDeleting}
+                              onClick={() =>
+                                toggleRulePause({
+                                  table: 'random_task_rules',
+                                  rule,
+                                  dogId: rule.dog_id || null,
+                                })
                               }
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[10px] font-bold disabled:opacity-50"
-                          >
-                            {isTriggering ? 'En cours…' : 'Déclencher'}
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={isDeleting || isTriggering}
-                            onClick={async () => {
-                              if (isDeleting || !sbClient || !runSb) return;
-                              if (!window.confirm('Supprimer cette règle surprise ?')) return;
-                              setBusyDeleteRuleId(rule.id);
-                              try {
-                                const ok = await runSb(
-                                  sbClient.from('random_task_rules').delete().eq('id', rule.id),
-                                  'Règle supprimée.'
-                                );
-                                if (ok) loadAllData?.(false);
-                              } finally {
-                                setBusyDeleteRuleId((prev) => (prev === rule.id ? null : prev));
-                              }
-                            }}
-                            className="p-1.5 text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
-                          >
-                            {isDeleting ? (
-                              <span className="text-[10px]">…</span>
-                            ) : (
-                              TrashIcon && <TrashIcon className="w-3.5 h-3.5" />
-                            )}
-                          </button>
+                              className="px-2 py-1.5 rounded-lg bg-[#141418] border border-[#2c2518] text-[10px] font-bold text-[#c7bea9] hover:text-[#e7c86b] disabled:opacity-50"
+                            >
+                              {isPausedGlobal || isDogPaused ? 'Reprendre' : 'Pause'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isTriggering || isDeleting || isPausedGlobal}
+                              onClick={async () => {
+                                if (isTriggering || typeof evaluateRandomTasks !== 'function')
+                                  return;
+                                setBusyTriggerRuleId(rule.id);
+                                try {
+                                  await evaluateRandomTasks({ forceTriggerRuleId: rule.id });
+                                } finally {
+                                  setBusyTriggerRuleId((prev) => (prev === rule.id ? null : prev));
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#1f190c] border border-[#d4af37]/50 text-[#e7c86b] text-[10px] font-bold disabled:opacity-50"
+                            >
+                              {isTriggering ? 'En cours…' : 'Déclencher'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isDeleting || isTriggering}
+                              onClick={async () => {
+                                if (isDeleting || !sbClient || !runSb) return;
+                                if (!window.confirm('Supprimer cette règle surprise ?')) return;
+                                setBusyDeleteRuleId(rule.id);
+                                try {
+                                  const ok = await runSb(
+                                    sbClient.from('random_task_rules').delete().eq('id', rule.id),
+                                    'Règle supprimée.'
+                                  );
+                                  if (ok) loadAllData?.(false);
+                                } finally {
+                                  setBusyDeleteRuleId((prev) => (prev === rule.id ? null : prev));
+                                }
+                              }}
+                              className="p-1.5 text-[#9e947f] hover:text-rose-400 disabled:opacity-50"
+                            >
+                              {isDeleting ? (
+                                <span className="text-[10px]">…</span>
+                              ) : (
+                                TrashIcon && <TrashIcon className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -852,7 +963,7 @@
           </div>
         )}
 
-        {/* [DÉESSE] Règles configurées (anti-doublon: busyDeleteTemplateId) */}
+        {/* [DÉESSE] Règles configurées + pause par chien */}
         {taskTemplates.length > 0 && (
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -875,43 +986,99 @@
 
             {visibleRules.map((tpl) => {
               const targets = getTemplateTargetDogs?.(tpl, myDogs) || [];
+              const pausedDogs = getPausedDogIds(tpl);
+              const isPausedGlobal = tpl.is_active === false;
               const assignLabel =
                 targets.length === myDogs.length && myDogs.length > 1
                   ? 'Tous les chiens'
                   : targets.map((d) => d.username).join(', ') || 'Aucun chien';
               const isDeletingTpl = busyDeleteTemplateId === tpl.id;
+              const isTogglingGlobal = busyPauseKey === `task_templates:${tpl.id}:all`;
+
               return (
                 <div
                   key={tpl.id}
-                  className="p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
+                  className={`p-3.5 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2 ${
+                    isPausedGlobal ? 'opacity-65' : ''
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm text-[#f7f3e8] truncate">{tpl.title}</div>
-                    <div className="text-[11px] text-[#9e947f]">
-                      {formatFrequency?.(tpl)} • {tpl.deadline_time} • +{tpl.points_reward} pts •{' '}
-                      {assignLabel}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-[#f7f3e8] truncate">
+                        {tpl.title}{' '}
+                        {isPausedGlobal && (
+                          <span className="text-[10px] text-amber-300 font-semibold">
+                            · En pause
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#9e947f]">
+                        {formatFrequency?.(tpl)} • {tpl.deadline_time} • +{tpl.points_reward} pts •{' '}
+                        {assignLabel}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isTogglingGlobal || isDeletingTpl}
+                        onClick={() => toggleRulePause({ table: 'task_templates', rule: tpl })}
+                        className="px-2.5 py-1 rounded-lg bg-[#18181d] border border-[#2c2518] text-[10px] font-bold text-[#c7bea9] hover:text-[#e7c86b] disabled:opacity-50"
+                      >
+                        {isPausedGlobal ? 'Reprendre' : 'Pause'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeletingTpl || typeof handleDeleteTaskTemplate !== 'function'}
+                        onClick={async () => {
+                          if (isDeletingTpl || typeof handleDeleteTaskTemplate !== 'function')
+                            return;
+                          setBusyDeleteTemplateId(tpl.id);
+                          try {
+                            await handleDeleteTaskTemplate(tpl);
+                          } finally {
+                            setBusyDeleteTemplateId((prev) => (prev === tpl.id ? null : prev));
+                          }
+                        }}
+                        className="p-2 rounded-lg text-[#9e947f] hover:text-rose-400 disabled:opacity-50 shrink-0"
+                      >
+                        {isDeletingTpl ? (
+                          <span className="text-[10px]">…</span>
+                        ) : (
+                          TrashIcon && <TrashIcon className="w-4 h-4" />
+                        )}
+                      </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={isDeletingTpl || typeof handleDeleteTaskTemplate !== 'function'}
-                    onClick={async () => {
-                      if (isDeletingTpl || typeof handleDeleteTaskTemplate !== 'function') return;
-                      setBusyDeleteTemplateId(tpl.id);
-                      try {
-                        await handleDeleteTaskTemplate(tpl);
-                      } finally {
-                        setBusyDeleteTemplateId((prev) => (prev === tpl.id ? null : prev));
-                      }
-                    }}
-                    className="p-2 rounded-lg text-[#9e947f] hover:text-rose-400 disabled:opacity-50 shrink-0"
-                  >
-                    {isDeletingTpl ? (
-                      <span className="text-[10px]">…</span>
-                    ) : (
-                      TrashIcon && <TrashIcon className="w-4 h-4" />
-                    )}
-                  </button>
+
+                  {targets.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#241f18]">
+                      {targets.map((dog) => {
+                        const isDogPaused = pausedDogs.includes(dog.id);
+                        const isBusyDog = busyPauseKey === `task_templates:${tpl.id}:${dog.id}`;
+                        return (
+                          <button
+                            key={dog.id}
+                            type="button"
+                            disabled={isBusyDog || isPausedGlobal}
+                            onClick={() =>
+                              toggleRulePause({
+                                table: 'task_templates',
+                                rule: tpl,
+                                dogId: dog.id,
+                              })
+                            }
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition disabled:opacity-50 ${
+                              isDogPaused
+                                ? 'bg-amber-950/70 border-amber-700/50 text-amber-300'
+                                : 'bg-[#070708] border-[#2c2518] text-[#9e947f] hover:text-[#f7f3e8]'
+                            }`}
+                          >
+                            {isDogPaused ? `Pause ${dog.username}` : `Actif ${dog.username}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -933,12 +1100,23 @@
           </section>
         )}
 
-        {/* [DÉESSE] Tâches actives + filtres */}
+        {/* [DÉESSE] Tâches actives + compteur preuves + filtres */}
         <section className="p-5 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h3 className="font-editorial font-bold text-xl">
-              Tâches actives ({filteredGoddessTasks.length})
-            </h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-editorial font-bold text-xl">
+                Tâches actives ({filteredGoddessTasks.length})
+              </h3>
+              {pendingProofCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTaskStatusFilter?.('submitted')}
+                  className="px-2.5 py-0.5 rounded-full bg-amber-950/80 border border-amber-600/60 text-amber-300 text-[11px] font-extrabold tabular-nums"
+                >
+                  {pendingProofCount} preuve{pendingProofCount > 1 ? 's' : ''} à valider
+                </button>
+              )}
+            </div>
             <div className="flex items-center gap-1.5">
               <select
                 value={taskDogFilter}
@@ -959,7 +1137,7 @@
               >
                 <option value="all">Tous statuts</option>
                 <option value="todo">À faire</option>
-                <option value="submitted">Preuves à valider</option>
+                <option value="submitted">Preuves à valider ({pendingProofCount})</option>
                 <option value="missed">Hors délai / Échec</option>
                 <option value="validated">Validées</option>
               </select>
@@ -994,4 +1172,3 @@
 
   window.TasksSection = TasksSection;
 })();
-
