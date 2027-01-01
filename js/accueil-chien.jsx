@@ -1,5 +1,14 @@
 (function () {
+  /**
+   * [COMPOSANT] Accueil Chien (onglet `home` côté Chien).
+   * Structure de haut en bas :
+   *  1. Props & normalisations
+   *  2. État local (repli du journal)
+   *  3. Helpers & dérivés (badges de date, aperçu des liens)
+   *  4. Rendu : Hero -> KPIs cliquables -> Alerte retard -> Prochaines tâches -> Date & Liens -> Journal dépliable
+   */
   function DogHomeSection(props) {
+    // --- [1. PROPS & DÉSTRUCTURATION] ---
     const {
       currentUser = {},
       linkedGoddess,
@@ -26,6 +35,11 @@
       : [];
     const links = Array.isArray(paymentLinks) ? paymentLinks : [];
 
+    // --- [2. ÉTAT LOCAL] ---
+    // Journal/reçu replié par défaut pour garder l'accueil léger
+    const [journalOpen, setJournalOpen] = React.useState(false);
+
+    // --- [3. HELPERS & DÉRIVÉS] ---
     const renderHeader = (icon, iconClass, title, count) => {
       if (SectionHeader) {
         return (
@@ -45,14 +59,45 @@
       );
     };
 
+    // Libellé lisible pour la prochaine date importante
+    const dateBadgeLabel = !nextDateInfo
+      ? null
+      : nextDateInfo.days === 0
+        ? 'Aujourd’hui'
+        : nextDateInfo.days === 1
+          ? 'Demain'
+          : nextDateInfo.days > 1
+            ? `J-${nextDateInfo.days}`
+            : 'Passée';
+
+    // Aperçu court des plateformes pour éviter le débordement sur mobile
+    const platformsPreview =
+      links.length === 0
+        ? 'Aucun lien'
+        : links.length <= 2
+          ? links
+              .map((l) => l && l.platform)
+              .filter(Boolean)
+              .join(' • ')
+          : `${links
+              .slice(0, 2)
+              .map((l) => l && l.platform)
+              .filter(Boolean)
+              .join(' • ')} +${links.length - 2}`;
+
+    const remainingTasksCount = Math.max(0, actionableTasks.length - 3);
+
+    // Icônes optionnelles
     const FileTextIcon = Icons && Icons.FileText ? Icons.FileText : null;
     const AlertIcon = Icons && Icons.Alert ? Icons.Alert : null;
     const ClockIcon = Icons && Icons.Clock ? Icons.Clock : null;
     const CalendarIcon = Icons && Icons.Calendar ? Icons.Calendar : null;
     const CreditCardIcon = Icons && Icons.CreditCard ? Icons.CreditCard : null;
+    const ChevronDownIcon = Icons && Icons.ChevronDown ? Icons.ChevronDown : null;
 
     return (
       <div className="space-y-6">
+        {/* [SECTION A] HERO : bienvenue + raccourcis principaux */}
         <div className="p-5 rounded-3xl bg-gradient-to-br from-[#231b0b] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/45 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.6)]">
           <div className="text-[10px] uppercase tracking-[0.24em] text-[#d4af37] font-bold">
             Accueil • Salon Chien
@@ -95,37 +140,53 @@
           </div>
         </div>
 
+        {/* [SECTION B] KPIS CLIQUABLES : navigation directe vers chaque rubrique */}
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
+          <button
+            type="button"
+            onClick={() => setActiveTab && setActiveTab('rewards')}
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 transition text-left"
+          >
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Points</div>
             <div className="text-2xl font-extrabold text-[#e7c86b] mt-1 tabular-nums">
               {(currentUser && currentUser.points) || 0}
             </div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab && setActiveTab('tasks')}
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 transition text-left"
+          >
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">À faire</div>
             <div className="text-2xl font-extrabold text-[#f7f3e8] mt-1 tabular-nums">
               {dogPendingTasksCount}
             </div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
-            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">
-              Punitions
-            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab && setActiveTab('wheel')}
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-rose-500/50 transition text-left"
+          >
+            <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Punitions</div>
             <div className="text-2xl font-extrabold text-rose-400 mt-1 tabular-nums">
               {punishmentsList.length}
             </div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab && setActiveTab('payments')}
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-emerald-500/50 transition text-left"
+          >
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">
               Tributs validés
             </div>
             <div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">
               {dogValidatedPaymentsTotal} €
             </div>
-          </div>
+          </button>
         </div>
 
+        {/* [SECTION C] ALERTE HORS DÉLAI */}
         {dogMissedTodayCount > 0 && (
           <div className="p-4 rounded-2xl bg-[#1c1509] border border-[#d4af37]/55 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs text-[#f3e1a6]">
@@ -147,6 +208,7 @@
           </div>
         )}
 
+        {/* [SECTION D] PROCHAINES TÂCHES (aperçu rapide) */}
         <section className="space-y-2.5">
           {renderHeader(
             ClockIcon,
@@ -159,32 +221,43 @@
               Aucune tâche disponible pour le moment.
             </div>
           ) : (
-            actionableTasks.slice(0, 3).map((inst) => (
-              <div
-                key={inst.id}
-                className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="font-bold text-sm text-[#f7f3e8] truncate">
-                    {inst.title_snapshot}
+            <div className="space-y-2">
+              {actionableTasks.slice(0, 3).map((inst) => (
+                <div
+                  key={inst.id}
+                  className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-sm text-[#f7f3e8] truncate">
+                      {inst.title_snapshot}
+                    </div>
+                    <div className="text-xs text-[#9e947f] tabular-nums mt-0.5">
+                      Avant {inst.deadline_time} ({inst.date_label}) • +{inst.points_snapshot} pts
+                    </div>
                   </div>
-                  <div className="text-xs text-[#9e947f] tabular-nums mt-0.5">
-                    Avant {inst.deadline_time} ({inst.date_label}) • +{inst.points_snapshot} pts
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab && setActiveTab('tasks')}
+                    className="px-3 py-1.5 rounded-xl bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold shrink-0"
+                  >
+                    Preuve
+                  </button>
                 </div>
+              ))}
+              {remainingTasksCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setActiveTab && setActiveTab('tasks')}
-                  className="px-3 py-1.5 rounded-xl bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold shrink-0"
+                  className="w-full py-2 rounded-xl bg-[#111114] border border-[#2c2518] text-xs text-[#e7c86b] font-semibold hover:border-[#d4af37]/40 transition tabular-nums"
                 >
-                  Preuve
+                  Voir les {remainingTasksCount} autre(s) tâche(s)
                 </button>
-              </div>
-            ))
+              )}
+            </div>
           )}
         </section>
 
-      
+        {/* [SECTION E] RACCOURCIS DATE & LIENS */}
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
@@ -192,16 +265,16 @@
               if (typeof setGoddessSubTab === 'function') setGoddessSubTab('dates');
               if (typeof setActiveTab === 'function') setActiveTab('goddess_space');
             }}
-            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 text-left transition space-y-1"
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 text-left transition space-y-1 min-w-0"
           >
-            <div className="flex items-center justify-between text-xs text-[#9e947f]">
+            <div className="flex items-center justify-between gap-1 text-xs text-[#9e947f]">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#e7c86b]">
-                {CalendarIcon ? <CalendarIcon className="w-4 h-4" /> : null}
+                {CalendarIcon ? <CalendarIcon className="w-4 h-4 shrink-0" /> : null}
                 Date
               </span>
-              {nextDateInfo && (
-                <span className="px-2 py-0.5 rounded-full bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b] font-bold tabular-nums">
-                  {nextDateInfo.days === 0 ? 'J-0' : `J-${nextDateInfo.days}`}
+              {dateBadgeLabel && (
+                <span className="px-2 py-0.5 rounded-full bg-[#1f190c] border border-[#d4af37]/40 text-[#e7c86b] font-bold tabular-nums shrink-0 text-[10px]">
+                  {dateBadgeLabel}
                 </span>
               )}
             </div>
@@ -221,25 +294,53 @@
               if (typeof setGoddessSubTab === 'function') setGoddessSubTab('payments');
               if (typeof setActiveTab === 'function') setActiveTab('goddess_space');
             }}
-            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 text-left transition space-y-1"
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 text-left transition space-y-1 min-w-0"
           >
-            <div className="flex items-center justify-between text-xs text-[#9e947f]">
+            <div className="flex items-center justify-between gap-1 text-xs text-[#9e947f]">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#e7c86b]">
-                {CreditCardIcon ? <CreditCardIcon className="w-4 h-4" /> : null}
+                {CreditCardIcon ? <CreditCardIcon className="w-4 h-4 shrink-0" /> : null}
                 Liens
               </span>
-              <span className="text-[#e7c86b] font-bold tabular-nums">{links.length}</span>
+              <span className="text-[#e7c86b] font-bold tabular-nums shrink-0">
+                {links.length}
+              </span>
             </div>
-            <div className="text-sm font-bold text-[#f7f3e8] truncate">
-              {links.length > 0
-                ? links.map((l) => l.platform).join(' • ')
-                : 'Aucun lien'}
-            </div>
+            <div className="text-sm font-bold text-[#f7f3e8] truncate">{platformsPreview}</div>
             <div className="text-[11px] text-[#9e947f] tabular-nums">
               {urgentWishlistCount} envie(s) prio.
             </div>
           </button>
         </div>
+
+        {/* [SECTION F] JOURNAL & REÇU (DÉPLIABLE) */}
+        {typeof renderDogJournalSection === 'function' && (
+          <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+            <button
+              type="button"
+              aria-expanded={journalOpen}
+              onClick={() => setJournalOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <span className="text-xs font-bold uppercase tracking-wider text-[#d4af37] inline-flex items-center gap-1.5">
+                {FileTextIcon ? <FileTextIcon className="w-3.5 h-3.5" /> : null}
+                Journal & Reçu
+              </span>
+              <span className="text-[11px] text-[#c7bea9] font-semibold inline-flex items-center gap-1">
+                {journalOpen ? 'Masquer' : 'Afficher'}
+                {ChevronDownIcon ? (
+                  <ChevronDownIcon
+                    className={`w-3.5 h-3.5 transition-transform ${journalOpen ? 'rotate-180' : ''}`}
+                  />
+                ) : null}
+              </span>
+            </button>
+            {journalOpen && (
+              <div className="pt-1 border-t border-[#2c2518]/70">
+                {renderDogJournalSection()}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     );
   }
