@@ -6,7 +6,7 @@
    *  2. État local & verrous anti-double-clic
    *  3. Helpers (verdicts, notifications, exécution sécurisée)
    *  4. Dérivés (badges, compteurs par chien, verdicts orphelins)
-   *  5. Rendu : Hero -> KPIs -> File "À traiter" -> Code invite -> Sanctions -> Chiens liés
+   *  5. Rendu : Hero -> KPIs -> File "À traiter" -> Chiens liés (dépliable) -> Sanctions -> Code invite
    */
   function GoddessHomeSection(props) {
     // --- [1. PROPS & DÉSTRUCTURATION] ---
@@ -75,6 +75,8 @@
     // --- [2. ÉTAT LOCAL & VERROUS] ---
     // Empêche deux validations/refus simultanés sur la même carte de la file
     const [busyActionKey, setBusyActionKey] = React.useState(null);
+    // Repli par défaut de la section "Mes chiens liés" pour alléger l'accueil
+    const [dogsOpen, setDogsOpen] = React.useState(false);
     const nowMs = Date.now();
 
     // --- [3. HELPERS INTERNES] ---
@@ -162,6 +164,7 @@
     const CopyIcon = Icons && Icons.Copy ? Icons.Copy : null;
     const UsersIcon = Icons && Icons.Users ? Icons.Users : null;
     const UserMinusIcon = Icons && Icons.UserMinus ? Icons.UserMinus : null;
+    const ChevronDownIcon = Icons && Icons.ChevronDown ? Icons.ChevronDown : null;
 
     // Styles de badge et de bordure par type d'élément dans la file
     const typeBadgeMap = {
@@ -730,25 +733,67 @@
           )}
         </section>
 
-        {/* [SECTION D] CODE D'INVITATION COMPACT */}
-        <section className="px-4 py-3 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-              Code d’invitation
-            </div>
-            <div className="font-mono text-sm tracking-widest text-[#f7e7b4] truncate">
-              {currentUser && currentUser.invite_code}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => copyInviteCode && copyInviteCode()}
-            className="px-3 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs text-[#e7c86b] font-semibold inline-flex items-center gap-1.5 shrink-0"
-          >
-            {CopyIcon ? <CopyIcon className="w-3.5 h-3.5" /> : null}
-            Copier
-          </button>
-        </section>
+        {/* [SECTION D] CHIENS LIÉS (DÉPLIABLE) : points, compteur d'actions & dissociation */}
+        {dogs.length > 0 && (
+          <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
+            <button
+              type="button"
+              aria-expanded={dogsOpen}
+              onClick={() => setDogsOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <span className="text-xs font-bold uppercase tracking-wider text-[#d4af37] flex items-center gap-1.5">
+                {UsersIcon ? <UsersIcon className="w-3.5 h-3.5" /> : null}
+                <span>Mes chiens liés</span>
+                <span className="text-[#9e947f] tabular-nums">({dogs.length})</span>
+              </span>
+              <span className="text-[11px] text-[#c7bea9] font-semibold inline-flex items-center gap-1">
+                {dogsOpen ? 'Masquer' : 'Afficher'}
+                {ChevronDownIcon ? (
+                  <ChevronDownIcon
+                    className={`w-3.5 h-3.5 transition-transform ${dogsOpen ? 'rotate-180' : ''}`}
+                  />
+                ) : null}
+              </span>
+            </button>
+
+            {dogsOpen && (
+              <div className="space-y-2 pt-1 border-t border-[#2c2518]/70">
+                {dogs.map((d) => {
+                  const pendingCount = countsByDog.get(d.id) || 0;
+                  return (
+                    <div
+                      key={d.id}
+                      className="px-3 py-2.5 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#f7f3e8] truncate flex items-center gap-2">
+                          <span>{d.username}</span>
+                          {pendingCount > 0 && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-950/70 text-rose-300 tabular-nums">
+                              {pendingCount} à traiter
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#e7c86b] tabular-nums">
+                          {d.points || 0} pts
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openRemoveDogModal && openRemoveDogModal(d)}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-950/60 border border-rose-800/50 text-rose-200 font-bold inline-flex items-center gap-1 hover:bg-rose-950 transition shrink-0"
+                      >
+                        {UserMinusIcon ? <UserMinusIcon className="w-3.5 h-3.5" /> : null}
+                        Retirer
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* [SECTION E] SANCTIONS : statistiques filtrables */}
         {dogs.length > 0 && (
@@ -809,48 +854,25 @@
           </section>
         )}
 
-        {/* [SECTION F] CHIENS LIÉS : points, compteur d'actions & dissociation */}
-        {dogs.length > 0 && (
-          <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37] flex items-center gap-1.5">
-              {UsersIcon ? <UsersIcon className="w-3.5 h-3.5" /> : null}
-              Mes chiens liés
+        {/* [SECTION F] CODE D'INVITATION COMPACT */}
+        <section className="px-4 py-3 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+              Code d’invitation
             </div>
-            <div className="space-y-2">
-              {dogs.map((d) => {
-                const pendingCount = countsByDog.get(d.id) || 0;
-                return (
-                  <div
-                    key={d.id}
-                    className="px-3 py-2.5 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-bold text-[#f7f3e8] truncate flex items-center gap-2">
-                        <span>{d.username}</span>
-                        {pendingCount > 0 && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-950/70 text-rose-300 tabular-nums">
-                            {pendingCount} à traiter
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-[#e7c86b] tabular-nums">
-                        {d.points || 0} pts
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openRemoveDogModal && openRemoveDogModal(d)}
-                      className="px-2.5 py-1.5 rounded-lg bg-rose-950/60 border border-rose-800/50 text-rose-200 font-bold inline-flex items-center gap-1 hover:bg-rose-950 transition shrink-0"
-                    >
-                      {UserMinusIcon ? <UserMinusIcon className="w-3.5 h-3.5" /> : null}
-                      Retirer
-                    </button>
-                  </div>
-                );
-              })}
+            <div className="font-mono text-sm tracking-widest text-[#f7e7b4] truncate">
+              {currentUser && currentUser.invite_code}
             </div>
-          </section>
-        )}
+          </div>
+          <button
+            type="button"
+            onClick={() => copyInviteCode && copyInviteCode()}
+            className="px-3 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs text-[#e7c86b] font-semibold inline-flex items-center gap-1.5 shrink-0"
+          >
+            {CopyIcon ? <CopyIcon className="w-3.5 h-3.5" /> : null}
+            Copier
+          </button>
+        </section>
       </div>
     );
   }
