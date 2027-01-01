@@ -3298,8 +3298,8 @@
 
           <main className="max-w-xl mx-auto px-4 pt-5 space-y-6">
             <MainErrorBoundary resetKey={`${activeTab}-${goddessSubTab}`} onRetry={() => loadAllData(false)}>
-              {activeTab !== 'tasks' && renderDogRandomBanner()}
-              {!isGoddess && pendingPunishmentsToValidate.length > 0 && activeTab !== 'home' && (
+                {activeTab !== 'tasks' && activeTab !== 'home' && renderDogRandomBanner()}
+                {!isGoddess && pendingPunishmentsToValidate.length > 0 && activeTab !== 'home' && (
                 <div className="p-4 rounded-2xl bg-[#191309] border border-[#d4af37]/60 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0"><div className="w-10 h-10 rounded-xl bg-[#2a1f0b] flex items-center justify-center shrink-0"><Icons.Shield className="w-5 h-5 text-[#e7c86b]" /></div><div className="min-w-0"><div className="font-bold text-sm text-[#f7f3e8] tabular-nums">{pendingPunishmentsToValidate.length} punition(s) sur votre profil</div><div className="text-xs text-[#c7bea9] truncate">{pendingPunishmentsToValidate[0].result}</div></div></div>
                   <button onClick={() => setActiveTab('wheel')} className="px-3.5 py-2 rounded-xl gold-btn text-xs font-extrabold shrink-0">Voir</button>
@@ -3312,7 +3312,7 @@
                 </div>
               )}
 
-              {/* ACCUEIL CHIEN */}
+             {/* ACCUEIL CHIEN */}
               {!isGoddess && activeTab === 'home' && window.DogHomeSection && (
                 <window.DogHomeSection
                   currentUser={currentUser}
@@ -3322,6 +3322,20 @@
                   setGoddessSubTab={setGoddessSubTab}
                   dogPendingTasksCount={dogPendingTasksCount}
                   dogActionableTasks={dogActionableTasks}
+                  activeSurpriseOrder={
+                    activeRandomInstancesForDog[0]
+                      ? {
+                          title: activeRandomInstancesForDog[0].title,
+                          remainingLabel:
+                            activeRandomInstancesForDog[0].status === 'submitted'
+                              ? 'En attente de validation'
+                              : new Date(activeRandomInstancesForDog[0].expires_at).getTime() <= nowMs
+                                ? 'Expiré'
+                                : `Expire dans ${formatCountdown(activeRandomInstancesForDog[0].expires_at, nowMs)}`,
+                          onAction: () => setActiveTab('tasks'),
+                        }
+                      : null
+                  }
                   pendingPunishmentsToValidate={pendingPunishmentsToValidate}
                   dogValidatedPaymentsTotal={dogValidatedPaymentsTotal}
                   dogMissedTodayCount={dogMissedTodayCount}
@@ -3335,12 +3349,13 @@
                 />
               )}
 
-              {/* ACCUEIL DÉESSE */}
+             {/* ACCUEIL DÉESSE */}
               {isGoddess && activeTab === 'home' && window.GoddessHomeSection && (
                 <window.GoddessHomeSection
                   currentUser={currentUser}
                   myDogs={myDogs}
                   setActiveTab={setActiveTab}
+                  setGoddessSubTab={setGoddessSubTab}
                   accounting={accounting}
                   goddessActionCount={goddessActionCount}
                   urgentWishlistCount={urgentWishlistCount}
@@ -3380,7 +3395,6 @@
                   loadAllData={loadAllData}
                 />
               )}
-
               {/* ONGLET TÂCHES */}
               {activeTab === 'tasks' && window.TasksSection && (
                 <window.TasksSection
