@@ -4,8 +4,8 @@
    * Structure de haut en bas :
    *  1. Props & normalisations
    *  2. État local (repli du journal)
-   *  3. Helpers & dérivés (badges de date, aperçu des liens)
-   *  4. Rendu : Hero -> KPIs cliquables -> Alerte retard -> Prochaines tâches -> Date & Liens -> Journal dépliable
+   *  3. Helpers & dérivés (badges de date, aperçu des liens, tâches restantes)
+   *  4. Rendu : Hero -> KPIs cliquables -> Rituel du jour (Surprise + Retard + Tâches) -> Date & Liens -> Journal dépliable
    */
   function DogHomeSection(props) {
     // --- [1. PROPS & DÉSTRUCTURATION] ---
@@ -17,6 +17,8 @@
       setGoddessSubTab,
       dogPendingTasksCount = 0,
       dogActionableTasks = [],
+      activeSurpriseOrder = null, // Optionnel : { title, remainingLabel, onAction } si branché depuis App
+      renderSurpriseStrip = null, // Optionnel : rendu custom fourni par App pour éviter tout doublon
       pendingPunishmentsToValidate = [],
       dogValidatedPaymentsTotal = 0,
       dogMissedTodayCount = 0,
@@ -86,6 +88,10 @@
               .join(' • ')} +${links.length - 2}`;
 
     const remainingTasksCount = Math.max(0, actionableTasks.length - 3);
+    const hasRitualAlerts =
+      Boolean(renderSurpriseStrip) ||
+      Boolean(activeSurpriseOrder) ||
+      dogMissedTodayCount > 0;
 
     // Icônes optionnelles
     const FileTextIcon = Icons && Icons.FileText ? Icons.FileText : null;
@@ -94,6 +100,7 @@
     const CalendarIcon = Icons && Icons.Calendar ? Icons.Calendar : null;
     const CreditCardIcon = Icons && Icons.CreditCard ? Icons.CreditCard : null;
     const ChevronDownIcon = Icons && Icons.ChevronDown ? Icons.ChevronDown : null;
+    const ZapIcon = Icons && Icons.Zap ? Icons.Zap : null;
 
     return (
       <div className="space-y-6">
@@ -186,78 +193,127 @@
           </button>
         </div>
 
-        {/* [SECTION C] ALERTE HORS DÉLAI */}
-        {dogMissedTodayCount > 0 && (
-          <div className="p-4 rounded-2xl bg-[#1c1509] border border-[#d4af37]/55 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs text-[#f3e1a6]">
-              {AlertIcon ? (
-                <AlertIcon className="w-5 h-5 text-[#e7c86b] shrink-0" />
-              ) : null}
-              <span>
-                <strong className="tabular-nums">{dogMissedTodayCount}</strong> tâche(s) hors
-                délai aujourd’hui : la Déesse a été informée.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab && setActiveTab('tasks')}
-              className="px-3 py-1.5 rounded-xl gold-btn text-xs font-extrabold shrink-0"
-            >
-              Voir
-            </button>
+        {/* [SECTION C] CONTENEUR UNIFIÉ "RITUEL DU JOUR" : surprise + alerte retard + prochaines tâches */}
+        <section className="p-4 rounded-3xl bg-[#111114] border border-[#2c2518] space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#e5c158] inline-flex items-center gap-1.5">
+              {ClockIcon ? <ClockIcon className="w-4 h-4" /> : null}
+              Rituel du jour
+            </span>
+            <span className="text-xs text-[#9e947f] tabular-nums">
+              {dogPendingTasksCount} à faire
+            </span>
           </div>
-        )}
 
-        {/* [SECTION D] PROCHAINES TÂCHES (aperçu rapide) */}
-        <section className="space-y-2.5">
-          {renderHeader(
-            ClockIcon,
-            'text-[#e5c158]',
-            'Prochaines tâches',
-            dogPendingTasksCount
-          )}
-          {dogPendingTasksCount === 0 ? (
-            <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f]">
-              Aucune tâche disponible pour le moment.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {actionableTasks.slice(0, 3).map((inst) => (
-                <div
-                  key={inst.id}
-                  className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm text-[#f7f3e8] truncate">
-                      {inst.title_snapshot}
-                    </div>
-                    <div className="text-xs text-[#9e947f] tabular-nums mt-0.5">
-                      Avant {inst.deadline_time} ({inst.date_label}) • +{inst.points_snapshot} pts
-                    </div>
+          {/* Bandeau ordre surprise (optionnel, évite de dupliquer celui de index.html si non branché) */}
+          {typeof renderSurpriseStrip === 'function' ? (
+            renderSurpriseStrip()
+          ) : activeSurpriseOrder ? (
+            <div className="p-3 rounded-2xl bg-[#1c1509] border border-[#d4af37]/50 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-wider text-[#e7c86b] font-bold inline-flex items-center gap-1">
+                  {ZapIcon ? <ZapIcon className="w-3.5 h-3.5" /> : null}
+                  Ordre surprise actif
+                </div>
+                <div className="text-xs font-bold text-[#f7f3e8] truncate">
+                  {activeSurpriseOrder.title || 'Ordre en cours'}
+                </div>
+                {activeSurpriseOrder.remainingLabel && (
+                  <div className="text-[11px] text-[#c7bea9] tabular-nums">
+                    {activeSurpriseOrder.remainingLabel}
                   </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof activeSurpriseOrder.onAction === 'function') {
+                    activeSurpriseOrder.onAction();
+                  } else if (setActiveTab) {
+                    setActiveTab('tasks');
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl gold-btn text-xs font-extrabold shrink-0"
+              >
+                Ouvrir
+              </button>
+            </div>
+          ) : null}
+
+          {/* Alerte hors délai intégrée au flux */}
+          {dogMissedTodayCount > 0 && (
+            <div className="p-3 rounded-2xl bg-rose-950/45 border border-rose-800/50 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-rose-200 min-w-0">
+                {AlertIcon ? (
+                  <AlertIcon className="w-4 h-4 text-rose-300 shrink-0" />
+                ) : null}
+                <span className="truncate">
+                  <strong className="tabular-nums">{dogMissedTodayCount}</strong> hors délai
+                  aujourd’hui (Déesse notifiée).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab && setActiveTab('tasks')}
+                className="px-2.5 py-1 rounded-lg bg-rose-950/80 border border-rose-700/50 text-rose-100 text-[11px] font-bold shrink-0"
+              >
+                Voir
+              </button>
+            </div>
+          )}
+
+          {/* Sous-bloc Prochaines tâches */}
+          <div className={hasRitualAlerts ? 'pt-1 border-t border-[#2c2518]/70 space-y-2' : 'space-y-2'}>
+            {renderHeader(
+              ClockIcon,
+              'text-[#e5c158]',
+              'Prochaines tâches',
+              dogPendingTasksCount
+            )}
+
+            {dogPendingTasksCount === 0 ? (
+              <div className="p-3.5 rounded-2xl bg-[#0b0b0e] border border-[#2c2518] text-xs text-[#9e947f]">
+                Aucune tâche disponible pour le moment.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {actionableTasks.slice(0, 3).map((inst) => (
+                  <div
+                    key={inst.id}
+                    className="p-3.5 rounded-2xl bg-[#0b0b0e] border border-[#2c2518] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-[#f7f3e8] truncate">
+                        {inst.title_snapshot}
+                      </div>
+                      <div className="text-xs text-[#9e947f] tabular-nums mt-0.5">
+                        Avant {inst.deadline_time} ({inst.date_label}) • +{inst.points_snapshot} pts
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab && setActiveTab('tasks')}
+                      className="px-3 py-1.5 rounded-xl bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold shrink-0"
+                    >
+                      Preuve
+                    </button>
+                  </div>
+                ))}
+                {remainingTasksCount > 0 && (
                   <button
                     type="button"
                     onClick={() => setActiveTab && setActiveTab('tasks')}
-                    className="px-3 py-1.5 rounded-xl bg-[#1c160a] border border-[#d4af37]/50 text-[#e7c86b] text-xs font-bold shrink-0"
+                    className="w-full py-2 rounded-xl bg-[#18181d] border border-[#2c2518] text-xs text-[#e7c86b] font-semibold hover:border-[#d4af37]/40 transition tabular-nums"
                   >
-                    Preuve
+                    Voir les {remainingTasksCount} autre(s) tâche(s)
                   </button>
-                </div>
-              ))}
-              {remainingTasksCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab && setActiveTab('tasks')}
-                  className="w-full py-2 rounded-xl bg-[#111114] border border-[#2c2518] text-xs text-[#e7c86b] font-semibold hover:border-[#d4af37]/40 transition tabular-nums"
-                >
-                  Voir les {remainingTasksCount} autre(s) tâche(s)
-                </button>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* [SECTION E] RACCOURCIS DATE & LIENS */}
+        {/* [SECTION D] RACCOURCIS DATE & LIENS */}
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
@@ -312,7 +368,7 @@
           </button>
         </div>
 
-        {/* [SECTION F] JOURNAL & REÇU (DÉPLIABLE) */}
+        {/* [SECTION E] JOURNAL & REÇU (DÉPLIABLE) */}
         {typeof renderDogJournalSection === 'function' && (
           <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
             <button
