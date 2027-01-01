@@ -1925,11 +1925,25 @@
           if (dueSoon.length === 0) return;
           let changed = false;
           for (const inst of dueSoon) {
-            const key = `${inst.id}_${inst.deadline_time}`;
+            const deadlineHM = String(inst.deadline_time || '').trim().slice(0, 5);
+            const key = `${inst.id}_${deadlineHM || inst.deadline_time}`;
             if (sentMap[key]) continue;
+            const reminderMsg = `Rappel : "${inst.title_snapshot}" expire à ${deadlineHM || inst.deadline_time} (dans moins de 3 h).`;
+            const today = todayIso();
+            const alreadySentByServer = notifications.some(
+              (n) =>
+                n.type === 'task' &&
+                n.message === reminderMsg &&
+                (n.date_label === inst.date_label || n.date_label === today)
+            );
+            if (alreadySentByServer) {
+              sentMap[key] = now;
+              changed = true;
+              continue;
+            }
             sentMap[key] = now;
             changed = true;
-            await notify(currentUser.id, `Rappel : "${inst.title_snapshot}" expire à ${inst.deadline_time} (dans moins de 3 h).`, 'task', `rem-${key}`);
+            await notify(currentUser.id, reminderMsg, 'task', `rem-${key}`);
           }
           if (changed) {
             try { localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(sentMap)); } catch (_) {}
@@ -1940,7 +1954,7 @@
         checkUpcomingDeadlines();
         const id = setInterval(checkUpcomingDeadlines, 5 * 60 * 1000);
         return () => clearInterval(id);
-      }, [currentUser?.id, isGoddess, notifPrefs.task, visibleTasks]);
+      }, [currentUser?.id, isGoddess, notifPrefs.task, visibleTasks, notifications]);
 
       const isMissedChoicePending = (inst) => Boolean(inst && inst.status === 'missed' && inst.is_overdue && !resolvedTaskIds.includes(inst.id));
       const baseGoddessTasks = useMemo(
