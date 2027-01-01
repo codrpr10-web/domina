@@ -730,7 +730,25 @@
           )}
         </section>
 
-       
+        {/* [SECTION D] CODE D'INVITATION COMPACT */}
+        <section className="px-4 py-3 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+              Code d’invitation
+            </div>
+            <div className="font-mono text-sm tracking-widest text-[#f7e7b4] truncate">
+              {currentUser && currentUser.invite_code}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => copyInviteCode && copyInviteCode()}
+            className="px-3 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs text-[#e7c86b] font-semibold inline-flex items-center gap-1.5 shrink-0"
+          >
+            {CopyIcon ? <CopyIcon className="w-3.5 h-3.5" /> : null}
+            Copier
+          </button>
+        </section>
 
         {/* [SECTION E] SANCTIONS : statistiques filtrables */}
         {dogs.length > 0 && (
@@ -832,26 +850,6 @@
               })}
             </div>
           </section>
-
-         {/* [SECTION D] CODE D'INVITATION COMPACT */}
-        <section className="px-4 py-3 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-              Code d’invitation
-            </div>
-            <div className="font-mono text-sm tracking-widest text-[#f7e7b4] truncate">
-              {currentUser && currentUser.invite_code}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => copyInviteCode && copyInviteCode()}
-            className="px-3 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs text-[#e7c86b] font-semibold inline-flex items-center gap-1.5 shrink-0"
-          >
-            {CopyIcon ? <CopyIcon className="w-3.5 h-3.5" /> : null}
-            Copier
-          </button>
-        </section>
         )}
       </div>
     );
