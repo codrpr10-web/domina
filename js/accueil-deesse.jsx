@@ -1,5 +1,15 @@
 (function () {
+  /**
+   * [COMPOSANT] Accueil Déesse (onglet `home` côté Déesse).
+   * Structure de haut en bas :
+   *  1. Props & normalisations (listes, callbacks, clients)
+   *  2. État local & verrous anti-double-clic
+   *  3. Helpers (verdicts, notifications, exécution sécurisée)
+   *  4. Dérivés (badges, compteurs par chien, verdicts orphelins)
+   *  5. Rendu : Hero -> KPIs -> File "À traiter" -> Code invite -> Sanctions -> Chiens liés
+   */
   function GoddessHomeSection(props) {
+    // --- [1. PROPS & DÉSTRUCTURATION] ---
     const {
       currentUser = {},
       myDogs = [],
@@ -50,6 +60,7 @@
       loadAllData,
     } = props || {};
 
+    // Sécurisation des collections et du client Supabase
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
     const queue = Array.isArray(priorityQueue) ? priorityQueue : [];
@@ -61,12 +72,16 @@
       : [];
     const redemptionsList = Array.isArray(pendingRedemptions) ? pendingRedemptions : [];
 
+    // --- [2. ÉTAT LOCAL & VERROUS] ---
+    // Empêche deux validations/refus simultanés sur la même carte de la file
     const [busyActionKey, setBusyActionKey] = React.useState(null);
     const nowMs = Date.now();
 
+    // --- [3. HELPERS INTERNES] ---
     const getRawId = (raw) =>
       raw ? raw.id || raw.task_instance_id || raw.instance_id || null : null;
 
+    // Supporte l'ancien format string et le nouvel objet { verdict, title }
     const extractVerdictEntry = (entry) => {
       if (!entry) return null;
       if (typeof entry === 'string') return { verdict: entry, title: '' };
@@ -141,12 +156,14 @@
       );
     };
 
+    // Icônes optionnelles (évite un crash si une icône manque dans icons.js)
     const AlertIcon = Icons && Icons.Alert ? Icons.Alert : null;
     const EyeIcon = Icons && Icons.Eye ? Icons.Eye : null;
     const CopyIcon = Icons && Icons.Copy ? Icons.Copy : null;
     const UsersIcon = Icons && Icons.Users ? Icons.Users : null;
     const UserMinusIcon = Icons && Icons.UserMinus ? Icons.UserMinus : null;
 
+    // Styles de badge et de bordure par type d'élément dans la file
     const typeBadgeMap = {
       missed: {
         label: 'Hors délai',
@@ -180,6 +197,8 @@
       },
     };
 
+    // --- [4. DONNÉES DÉRIVÉES] ---
+    // Nombre d'actions en attente par chien (utilisé dans les filtres & la liste des chiens)
     const countsByDog = React.useMemo(() => {
       const map = new Map();
       queue.forEach((item) => {
@@ -189,6 +208,7 @@
       return map;
     }, [queue]);
 
+    // IDs déjà présents dans la file filtrée (pour éviter de doubler le bandeau verdict)
     const activeIds = new Set(
       filteredQueue
         .map((it) => {
@@ -199,6 +219,7 @@
         .filter(Boolean)
     );
 
+    // Verdicts récents dont l'élément a déjà disparu de la file filtrée
     const orphanVerdicts = Object.entries(recentTaskVerdicts || {})
       .map(([id, rawEntry]) => {
         const parsed = extractVerdictEntry(rawEntry);
@@ -216,7 +237,7 @@
 
     return (
       <div className="space-y-6">
-        {/* HERO */}
+        {/* [SECTION A] HERO : bienvenue + raccourcis principaux */}
         <div className="p-5 rounded-3xl bg-gradient-to-br from-[#221a09] via-[#111114] to-[#0b0b0d] border border-[#d4af37]/40 space-y-3 shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
           <div className="text-[10px] uppercase tracking-[0.24em] text-[#d4af37] font-bold">
             Accueil • Salon Déesse
@@ -243,7 +264,7 @@
           </div>
         </div>
 
-        {/* KPIS CLIQUABLES */}
+        {/* [SECTION B] KPIS CLIQUABLES : navigation rapide */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <button
             type="button"
@@ -286,7 +307,7 @@
           </button>
         </div>
 
-        {/* FILE À TRAITER */}
+        {/* [SECTION C] FILE "À TRAITER MAINTENANT" : filtres, pills chiens & cartes d'action */}
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             {renderHeader(
@@ -306,6 +327,7 @@
             )}
           </div>
 
+          {/* Filtres type + chien */}
           <div className="grid grid-cols-2 gap-2">
             <select
               value={priorityTypeFilter}
@@ -334,6 +356,7 @@
             </select>
           </div>
 
+          {/* Pills de filtrage rapide par chien (affichées si > 1 chien) */}
           {dogs.length > 1 && (
             <div className="flex items-center gap-1.5 flex-wrap">
               <button
@@ -368,6 +391,7 @@
             </div>
           )}
 
+          {/* Bandeaux de verdict orphelins */}
           {orphanVerdicts.length > 0 && (
             <div className="space-y-2">
               {orphanVerdicts.map((v) =>
@@ -376,6 +400,7 @@
             </div>
           )}
 
+          {/* Liste des éléments ou état vide */}
           {filteredQueue.length === 0 ? (
             <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center space-y-2">
               <div>Rien à traiter sur ce filtre.</div>
@@ -430,6 +455,7 @@
                     key={item.id}
                     className={`p-4 rounded-2xl bg-[#111114] border ${typeBadge.cardCls} space-y-2.5`}
                   >
+                    {/* En-tête carte : badge type, chien, titre, sous-titre */}
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap mb-1">
                         <span
@@ -449,6 +475,7 @@
                       </div>
                     </div>
 
+                    {/* Aperçu preuve photo (tâches classiques) */}
                     {item.kind === 'proof' && item.raw && item.raw.proof_path && (
                       <button
                         type="button"
@@ -460,12 +487,14 @@
                       </button>
                     )}
 
+                    {/* Message d'erreur éventuel */}
                     {item.kind === 'proof' && rawId && taskErrorMap[rawId] && (
                       <div className="text-xs text-rose-200 bg-rose-950/70 rounded-xl px-3 py-2">
                         {taskErrorMap[rawId]}
                       </div>
                     )}
 
+                    {/* Boutons d'action selon le type d'élément */}
                     <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#2c2518]/80">
                       {item.kind === 'missed' && (
                         <button
@@ -701,7 +730,7 @@
           )}
         </section>
 
-        {/* CODE D'INVITATION COMPACT */}
+        {/* [SECTION D] CODE D'INVITATION COMPACT */}
         <section className="px-4 py-3 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -721,7 +750,7 @@
           </button>
         </section>
 
-        {/* SANCTIONS */}
+        {/* [SECTION E] SANCTIONS : statistiques filtrables */}
         {dogs.length > 0 && (
           <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -780,7 +809,7 @@
           </section>
         )}
 
-        {/* CHIENS LIÉS */}
+        {/* [SECTION F] CHIENS LIÉS : points, compteur d'actions & dissociation */}
         {dogs.length > 0 && (
           <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-3">
             <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37] flex items-center gap-1.5">
