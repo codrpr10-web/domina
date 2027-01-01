@@ -4,6 +4,7 @@
       currentUser = {},
       myDogs = [],
       setActiveTab,
+      setGoddessSubTab,
       accounting = { total: 0 },
       goddessActionCount = 0,
       urgentWishlistCount = 0,
@@ -150,28 +151,43 @@
       missed: {
         label: 'Hors délai',
         cls: 'bg-rose-950/60 border-rose-800/40 text-rose-200',
+        cardCls: 'border-rose-800/50',
       },
       surprise: {
         label: 'Surprise',
         cls: 'bg-[#1f190c] border-[#d4af37]/35 text-[#e7c86b]',
+        cardCls: 'border-[#d4af37]/45',
       },
       proof: {
         label: 'Preuve',
         cls: 'bg-sky-950/50 border-sky-800/40 text-sky-200',
+        cardCls: 'border-sky-800/40',
       },
       punishment: {
         label: 'Punition',
         cls: 'bg-rose-950/50 border-rose-800/40 text-rose-300',
+        cardCls: 'border-[#2c2518]',
       },
       reward: {
         label: 'Achat',
         cls: 'bg-[#1a160e] border-[#3d321c] text-[#d8be72]',
+        cardCls: 'border-[#2c2518]',
       },
       payment: {
         label: 'Paiement',
         cls: 'bg-emerald-950/50 border-emerald-800/40 text-emerald-200',
+        cardCls: 'border-[#2c2518]',
       },
     };
+
+    const countsByDog = React.useMemo(() => {
+      const map = new Map();
+      queue.forEach((item) => {
+        if (!item.dogId || item.dogId === '__other__') return;
+        map.set(item.dogId, (map.get(item.dogId) || 0) + 1);
+      });
+      return map;
+    }, [queue]);
 
     const activeIds = new Set(
       filteredQueue
@@ -191,6 +207,13 @@
       })
       .filter(Boolean);
 
+    const hasActiveFilters = priorityTypeFilter !== 'all' || priorityDogFilter !== 'all';
+
+    const resetFilters = () => {
+      if (setPriorityTypeFilter) setPriorityTypeFilter('all');
+      if (setPriorityDogFilter) setPriorityDogFilter('all');
+    };
+
     return (
       <div className="space-y-6">
         {/* HERO */}
@@ -202,7 +225,7 @@
             Bienvenue, {currentUser && currentUser.username}
           </h1>
           <p className="text-xs text-[#b8afa0] tabular-nums">{dogs.length} chien(s) lié(s)</p>
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex items-center gap-2 pt-1 flex-wrap">
             <button
               type="button"
               onClick={() => setActiveTab && setActiveTab('tasks')}
@@ -220,42 +243,68 @@
           </div>
         </div>
 
-        {/* KPIS */}
+        {/* KPIS CLIQUABLES */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
+          <button
+            type="button"
+            onClick={() => setActiveTab && setActiveTab('accounting')}
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-[#d4af37]/50 transition text-left"
+          >
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Encaissé</div>
             <div className="text-2xl font-extrabold text-[#e7c86b] mt-1 tabular-nums">
               {(accounting && accounting.total) || 0} €
             </div>
-          </div>
+          </button>
           <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Chiens</div>
             <div className="text-2xl font-extrabold text-[#f7f3e8] mt-1 tabular-nums">
               {dogs.length}
             </div>
           </div>
-          <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-rose-500/50 transition text-left"
+          >
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">À traiter</div>
             <div className="text-2xl font-extrabold text-rose-400 mt-1 tabular-nums">
               {goddessActionCount}
             </div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518]">
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (setGoddessSubTab) setGoddessSubTab('wishlist');
+              if (setActiveTab) setActiveTab('goddess_space');
+            }}
+            className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] hover:border-emerald-500/50 transition text-left"
+          >
             <div className="text-[11px] uppercase tracking-wider text-[#9e947f]">Envies prio.</div>
             <div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">
               {urgentWishlistCount}
             </div>
-          </div>
+          </button>
         </div>
 
         {/* FILE À TRAITER */}
         <section className="space-y-3">
-          {renderHeader(
-            AlertIcon,
-            'text-[#e7c86b]',
-            'À traiter maintenant',
-            filteredQueue.length
-          )}
+          <div className="flex items-center justify-between gap-2">
+            {renderHeader(
+              AlertIcon,
+              'text-[#e7c86b]',
+              'À traiter maintenant',
+              filteredQueue.length
+            )}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-[11px] text-[#e7c86b] font-semibold hover:underline shrink-0"
+              >
+                Réinitialiser
+              </button>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             <select
@@ -279,11 +328,45 @@
               <option value="all">Tous les chiens</option>
               {dogs.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.username}
+                  {d.username} ({countsByDog.get(d.id) || 0})
                 </option>
               ))}
             </select>
           </div>
+
+          {dogs.length > 1 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setPriorityDogFilter && setPriorityDogFilter('all')}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                  priorityDogFilter === 'all'
+                    ? 'bg-[#1f190c] border-[#d4af37]/60 text-[#e7c86b]'
+                    : 'bg-[#111114] border-[#2c2518] text-[#9e947f]'
+                }`}
+              >
+                Tous ({queue.length})
+              </button>
+              {dogs.map((d) => {
+                const c = countsByDog.get(d.id) || 0;
+                const active = priorityDogFilter === d.id;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setPriorityDogFilter && setPriorityDogFilter(d.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition tabular-nums ${
+                      active
+                        ? 'bg-[#1f190c] border-[#d4af37]/60 text-[#e7c86b]'
+                        : 'bg-[#111114] border-[#2c2518] text-[#c7bea9]'
+                    }`}
+                  >
+                    {d.username} {c > 0 ? `• ${c}` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {orphanVerdicts.length > 0 && (
             <div className="space-y-2">
@@ -294,8 +377,17 @@
           )}
 
           {filteredQueue.length === 0 ? (
-            <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center">
-              Rien à traiter sur ce filtre.
+            <div className="p-4 rounded-2xl bg-[#111114]/70 border border-[#2c2518] text-xs text-[#9e947f] text-center space-y-2">
+              <div>Rien à traiter sur ce filtre.</div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-3 py-1.5 rounded-xl bg-[#18181d] border border-[#3d321c] text-[#e7c86b] font-semibold"
+                >
+                  Réinitialiser les filtres
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -303,6 +395,7 @@
                 const typeBadge = typeBadgeMap[item.kind] || {
                   label: item.kind,
                   cls: 'bg-[#18181d] border-[#3d321c] text-[#e7c86b]',
+                  cardCls: 'border-[#2c2518]',
                 };
                 const rawId = getRawId(item.raw);
                 const verdictKey =
@@ -335,7 +428,7 @@
                 return (
                   <div
                     key={item.id}
-                    className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5"
+                    className={`p-4 rounded-2xl bg-[#111114] border ${typeBadge.cardCls} space-y-2.5`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap mb-1">
@@ -608,24 +701,24 @@
           )}
         </section>
 
-        {/* CODE D'INVITATION */}
-        <section className="p-4 rounded-2xl bg-[#111114] border border-[#2c2518] space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
+        {/* CODE D'INVITATION COMPACT */}
+        <section className="px-4 py-3 rounded-2xl bg-[#111114] border border-[#2c2518] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
               Code d’invitation
-            </span>
-            <button
-              type="button"
-              onClick={() => copyInviteCode && copyInviteCode()}
-              className="text-xs text-[#e7c86b] font-semibold inline-flex items-center gap-1"
-            >
-              {CopyIcon ? <CopyIcon className="w-3.5 h-3.5" /> : null}
-              Copier
-            </button>
+            </div>
+            <div className="font-mono text-sm tracking-widest text-[#f7e7b4] truncate">
+              {currentUser && currentUser.invite_code}
+            </div>
           </div>
-          <div className="px-3 py-2.5 rounded-xl bg-[#070708] border border-[#3d321c] font-mono text-sm tracking-widest text-[#f7e7b4] text-center">
-            {currentUser && currentUser.invite_code}
-          </div>
+          <button
+            type="button"
+            onClick={() => copyInviteCode && copyInviteCode()}
+            className="px-3 py-2 rounded-xl bg-[#18181d] border border-[#3d321c] text-xs text-[#e7c86b] font-semibold inline-flex items-center gap-1.5 shrink-0"
+          >
+            {CopyIcon ? <CopyIcon className="w-3.5 h-3.5" /> : null}
+            Copier
+          </button>
         </section>
 
         {/* SANCTIONS */}
@@ -695,27 +788,37 @@
               Mes chiens liés
             </div>
             <div className="space-y-2">
-              {dogs.map((d) => (
-                <div
-                  key={d.id}
-                  className="px-3 py-2.5 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-[#f7f3e8] truncate">{d.username}</div>
-                    <div className="text-[11px] text-[#e7c86b] tabular-nums">
-                      {d.points || 0} pts
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openRemoveDogModal && openRemoveDogModal(d)}
-                    className="px-2.5 py-1.5 rounded-lg bg-rose-950/60 border border-rose-800/50 text-rose-200 font-bold inline-flex items-center gap-1 hover:bg-rose-950 transition shrink-0"
+              {dogs.map((d) => {
+                const pendingCount = countsByDog.get(d.id) || 0;
+                return (
+                  <div
+                    key={d.id}
+                    className="px-3 py-2.5 rounded-xl bg-[#070708] border border-[#2c2518] flex items-center justify-between gap-2 text-xs"
                   >
-                    {UserMinusIcon ? <UserMinusIcon className="w-3.5 h-3.5" /> : null}
-                    Retirer
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#f7f3e8] truncate flex items-center gap-2">
+                        <span>{d.username}</span>
+                        {pendingCount > 0 && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-950/70 text-rose-300 tabular-nums">
+                            {pendingCount} à traiter
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#e7c86b] tabular-nums">
+                        {d.points || 0} pts
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openRemoveDogModal && openRemoveDogModal(d)}
+                      className="px-2.5 py-1.5 rounded-lg bg-rose-950/60 border border-rose-800/50 text-rose-200 font-bold inline-flex items-center gap-1 hover:bg-rose-950 transition shrink-0"
+                    >
+                      {UserMinusIcon ? <UserMinusIcon className="w-3.5 h-3.5" /> : null}
+                      Retirer
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}
