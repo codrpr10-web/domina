@@ -98,6 +98,8 @@
       currentUser,
       safeAddedBy,
       myDogs = [],
+      wishlist = [],
+      payments = [],
       externalContributors = [],
       accounting = { total: 0, byMonth: [], byDog: [] },
       filteredValidatedPayments = [],
@@ -137,6 +139,24 @@
     // [NORMALISATION] Sécurisation des collections reçues en props
     const sb = sbProp || window.sb;
     const dogs = Array.isArray(myDogs) ? myDogs : [];
+    const paymentRows = Array.isArray(payments) ? payments : [];
+    const validatedWishlistTotals = useMemo(() => {
+      const totals = {};
+      paymentRows.forEach((payment) => {
+        if (payment.status !== 'validated' || !payment.wishlist_item_id) return;
+        totals[payment.wishlist_item_id] =
+          (totals[payment.wishlist_item_id] || 0) + (Number(payment.amount) || 0);
+      });
+      return totals;
+    }, [paymentRows]);
+    const fundWishlistItems = Array.isArray(wishlist)
+      ? wishlist.filter((item) => {
+          if (!item.is_cagnotte || item.is_fulfilled || Number(item.price) <= 0) return false;
+          const targetCents = Math.round(Number(item.price) * 100);
+          const collectedCents = Math.round((validatedWishlistTotals[item.id] || 0) * 100);
+          return collectedCents < targetCents;
+        })
+      : [];
     const externals = Array.isArray(externalContributors) ? externalContributors : [];
     const byMonth = Array.isArray(accounting && accounting.byMonth) ? accounting.byMonth : [];
     const byDog = Array.isArray(accounting && accounting.byDog) ? accounting.byDog : [];
@@ -733,6 +753,24 @@
                       : null;
                     const method = String((newPayment && newPayment.method) || '').trim();
                     const note = String((newPayment && newPayment.note) || '').trim();
+                    const wishlistItemId = String((newPayment && newPayment.wishlistItemId) || '');
+                    const selectedFundItem = fundWishlistItems.find((item) => item.id === wishlistItemId);
+                    if (
+                      !isGoddess &&
+                      wishlistItemId &&
+                      !selectedFundItem
+                    ) {
+                      return safeToast('Cet article n’est plus disponible pour une cagnotte.');
+                    }
+                    if (
+                      !isGoddess &&
+                      selectedFundItem &&
+                      !window.confirm(
+                        `Confirmer le tribut de ${amount.toFixed(2)} € pour la cagnotte « ${selectedFundItem.title} » ?`
+                      )
+                    ) {
+                      return;
+                    }
                     const paidAt =
                       typeof todayIso === 'function'
                         ? todayIso()
@@ -748,6 +786,9 @@
                       added_by: safeAddedBy,
                       status: isGoddess ? 'validated' : 'pending',
                     };
+                    if (!isGoddess && wishlistItemId) {
+                      payload.wishlist_item_id = wishlistItemId;
+                    }
 
                     // [COMPAT SQL] Fallback si la colonne payer_name n'existe pas encore
                     let { error } = await sb
@@ -764,7 +805,12 @@
                       error = fb.error;
                     }
 
-                    if (error) return safeToast('Erreur : ' + error.message);
+                    if (error) {
+                      if (!isGoddess && wishlistItemId && /wishlist_item_id/i.test(error.message || '')) {
+                        return safeToast('La base doit être mise à jour pour enregistrer une participation à une cagnotte.');
+                      }
+                      return safeToast('Erreur : ' + error.message);
+                    }
 
                     if (isGoddess && targetDogId) {
                       safeNotify(
@@ -788,6 +834,7 @@
                         amount: '',
                         method: '',
                         note: '',
+                        wishlistItemId: '',
                       });
                     }
                     setShowPaymentModal(false);
@@ -874,6 +921,35 @@
                   }
                   className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2 text-sm"
                 />
+
+                {!isGoddess && fundWishlistItems.length > 0 && (
+                  <label className="block space-y-1">
+                    <span className="text-xs text-[#c7bea9]">
+                      Participer à une cagnotte (facultatif)
+                    </span>
+                    <select
+                      value={(newPayment && newPayment.wishlistItemId) || ''}
+                      onChange={(e) =>
+                        setNewPayment &&
+                        setNewPayment((prev) => ({
+                          ...(prev || {}),
+                          wishlistItemId: e.target.value,
+                        }))
+                      }
+                      className="w-full bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2.5 text-sm text-[#e7c86b]"
+                    >
+                      <option value="">Aucun article</option>
+                      {fundWishlistItems.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.title} — {Number(item.price).toFixed(2)} €
+                        </option>
+                      ))}
+                    </select>
+                    <span className="block text-[11px] text-[#9e947f]">
+                      La progression augmente après validation du tribut.
+                    </span>
+                  </label>
+                )}
 
                 <div className="flex items-center gap-2 pt-1">
                   <button

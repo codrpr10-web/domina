@@ -53,6 +53,7 @@
     isGoddess,
     goddessId,
     wishlist = [],
+    payments = [],
     newWish,
     setNewWish,
     Icons,
@@ -111,6 +112,26 @@
         return new Date(b.created_at || 0) - new Date(a.created_at || 0);
       });
     }, [wishlist, statusFilter]);
+    const validatedWishlistTotals = useMemo(() => {
+      const totals = {};
+      (Array.isArray(payments) ? payments : []).forEach((payment) => {
+        if (payment.status !== 'validated' || !payment.wishlist_item_id) return;
+        totals[payment.wishlist_item_id] =
+          (totals[payment.wishlist_item_id] || 0) + (Number(payment.amount) || 0);
+      });
+      return totals;
+    }, [payments]);
+    const validatedWishlistContributors = useMemo(() => {
+      const contributors = {};
+      (Array.isArray(payments) ? payments : []).forEach((payment) => {
+        if (payment.status !== 'validated' || !payment.wishlist_item_id) return;
+        const byMember = contributors[payment.wishlist_item_id] ||
+          (contributors[payment.wishlist_item_id] = {});
+        const memberId = payment.dog_id || 'unidentified';
+        byMember[memberId] = (byMember[memberId] || 0) + (Number(payment.amount) || 0);
+      });
+      return contributors;
+    }, [payments]);
 
     // [CRÉATION] Ajout d'un article avec garde anti-doublon
     const handleAddWish = async (e) => {
@@ -121,6 +142,7 @@
       if (!title) return;
 
       const rawPrice = String(newWish?.price ?? '').trim().replace(',', '.');
+      const isCagnotte = Boolean(newWish?.isCagnotte);
       let parsedPrice = null;
       if (rawPrice !== '') {
         const num = Number(rawPrice);
@@ -130,22 +152,28 @@
         }
         parsedPrice = num;
       }
+      if (isCagnotte && (!Number.isFinite(parsedPrice) || parsedPrice <= 0)) {
+        notifyToast?.('Indiquez un prix supérieur à 0 € pour activer le mode cagnotte.');
+        return;
+      }
 
       const safeUrl = getSafeHttpUrl(newWish?.url, toUrl);
       setBusyAddWish(true);
       try {
+        const payload = {
+          goddess_id: goddessId,
+          title,
+          price: parsedPrice,
+          url: safeUrl || null,
+          priority: newWish?.priority || 'normal',
+        };
+        if (isCagnotte) payload.is_cagnotte = true;
         const ok = await runSb(
-          sbClient.from('wishlist_items').insert({
-            goddess_id: goddessId,
-            title,
-            price: parsedPrice,
-            url: safeUrl || null,
-            priority: newWish?.priority || 'normal',
-          }),
-          'Envie ajoutée.'
+          sbClient.from('wishlist_items').insert(payload),
+          isCagnotte ? 'Souhait ajouté en mode cagnotte.' : 'Envie ajoutée.'
         );
         if (ok) {
-          setNewWish?.({ title: '', price: '', url: '', priority: 'normal' });
+          setNewWish?.({ title: '', price: '', url: '', priority: 'normal', isCagnotte: false });
           await loadAllData?.(false);
         }
       } finally {
@@ -301,6 +329,20 @@
                 className="bg-[#070708] border border-[#2c2518] rounded-xl px-3 py-2 text-sm min-w-0"
               />
             </div>
+            <label className="flex items-start gap-2 rounded-xl bg-[#070708] border border-[#2c2518] px-3 py-2.5 text-xs text-[#c7bea9]">
+              <input
+                type="checkbox"
+                checked={Boolean(newWish?.isCagnotte)}
+                onChange={(e) => setNewWish?.({ ...newWish, isCagnotte: e.target.checked })}
+                className="mt-0.5 accent-[#d4af37]"
+              />
+              <span>
+                Activer le mode cagnotte
+                <span className="block text-[11px] text-[#9e947f] mt-0.5">
+                  Un prix est requis pour que les chiens puissent contribuer.
+                </span>
+              </span>
+            </label>
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="text"
@@ -371,6 +413,32 @@
               });
               const isItemBusy = busyWishId === w.id;
               const isReserving = reservingId === w.id;
+              const cagnotteTargetCents = Math.round(Number(w.price) * 100);
+              const cagnotteCollected = validatedWishlistTotals[w.id] || 0;
+              const cagnotteCollectedCents = Math.round(cagnotteCollected * 100);
+              const isCagnotteComplete =
+                Boolean(w.is_cagnotte) &&
+                cagnotteTargetCents > 0 &&
+                cagnotteCollectedCents >= cagnotteTargetCents;
+              const showCagnotteProgress =
+                Boolean(w.is_cagnotte) && !w.is_fulfilled && cagnotteTargetCents > 0;
+              const cagnottePercentage = showCagnotteProgress
+                ? Math.min(100, Math.round((cagnotteCollectedCents / cagnotteTargetCents) * 100))
+                : 0;
+              const cagnotteRemainingEuros = Math.ceil(
+                Math.max(0, cagnotteTargetCents - cagnotteCollectedCents) / 100
+              );
+              const cagnotteContributors = Object.entries(
+                validatedWishlistContributors[w.id] || {}
+              )
+                .map(([memberId, amount]) => ({
+                  id: memberId,
+                  name: memberId === 'unidentified'
+                    ? 'Participant non identifié'
+                    : memberNamesById[memberId] || `Membre ${memberId.slice(0, 8)}`,
+                  amount,
+                }))
+                .sort((a, b) => b.amount - a.amount);
 
               return (
                 <div
@@ -398,6 +466,15 @@
                             {w.price} €
                           </span>
                         )}
+                        {w.is_cagnotte && (
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${
+                            isCagnotteComplete
+                              ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                              : 'bg-[#1f190c] border-[#d4af37]/40 text-[#e7c86b]'
+                          }`}>
+                            {isCagnotteComplete ? 'Cagnotte complète' : 'Mode cagnotte'}
+                          </span>
+                        )}
                         {reservedLabel && (
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-700/50 text-emerald-300 font-bold">
                             {reservedLabel}
@@ -411,6 +488,52 @@
                       </div>
                     )}
                   </div>
+
+                  {showCagnotteProgress && (
+                    <div className="space-y-1.5">
+                      <div
+                        role="progressbar"
+                        aria-label={`Progression de la cagnotte pour ${w.title}`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={cagnottePercentage}
+                        className="h-2.5 rounded-full bg-[#070708] border border-[#2c2518] overflow-hidden"
+                      >
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#b89230] to-[#f0d477] transition-all duration-500"
+                          style={{ width: `${cagnottePercentage}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-[#9e947f] tabular-nums">
+                        <span>{cagnotteCollected.toFixed(2)} € collectés ({cagnottePercentage}%)</span>
+                        <span>
+                          {isCagnotteComplete
+                            ? 'Cagnotte complète'
+                            : `${cagnotteRemainingEuros} € restants`}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  {isGoddess && w.is_cagnotte && cagnotteContributors.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] uppercase tracking-wider text-[#9e947f] font-bold">
+                        Participations validées
+                      </div>
+                      <ul className="space-y-1">
+                        {cagnotteContributors.map((contributor) => (
+                          <li
+                            key={contributor.id}
+                            className="flex items-center justify-between gap-2 text-xs text-[#c7bea9]"
+                          >
+                            <span className="truncate">{contributor.name}</span>
+                            <span className="tabular-nums shrink-0">
+                              {contributor.amount.toFixed(2)} €
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   <div className="flex items-center gap-2 pt-2.5 border-t border-[#2c2518] flex-wrap">
                     {safeHref ? (

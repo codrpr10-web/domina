@@ -65,6 +65,7 @@
       goddessSubTab = 'payments',
       setGoddessSubTab,
       paymentLinks = [],
+      payments = [],
       newLink = { platform: '', url: '' },
       setNewLink,
       wishlist = [],
@@ -107,6 +108,7 @@
 
     const sb = sbProp || window.sb;
     const links = Array.isArray(paymentLinks) ? paymentLinks : [];
+    const paymentItems = Array.isArray(payments) ? payments : [];
     const wishItems = Array.isArray(wishlist) ? wishlist : [];
     const dates = Array.isArray(sortedDates) ? sortedDates : [];
 
@@ -547,6 +549,7 @@
                 isGoddess={isGoddess}
                 goddessId={goddessId}
                 wishlist={wishItems}
+                payments={paymentItems}
                 newWish={newWish}
                 setNewWish={setNewWish}
                 Icons={Icons}
@@ -607,6 +610,11 @@
                     setBusyWishSubmit(true);
                     try {
                       const price = Number((newWish && newWish.price) || 0) || 0;
+                      const isCagnotte = Boolean(newWish && newWish.isCagnotte);
+                      if (isCagnotte && (!Number.isFinite(price) || price <= 0)) {
+                        safeToast('Indiquez un prix supérieur à 0 € pour activer le mode cagnotte.');
+                        return;
+                      }
                       const rawUrl = String((newWish && newWish.url) || '').trim();
                       const safeUrl = rawUrl ? getSafeHref(rawUrl, normalizeUrl) : null;
                       const priority = (newWish && newWish.priority) || 'normal';
@@ -617,14 +625,15 @@
                         url: safeUrl || rawUrl || null,
                         priority,
                       };
+                      if (isCagnotte) payload.is_cagnotte = true;
                       const { error } = await sb.from('wishlist_items').insert(payload);
                       if (error) {
                         safeToast('Erreur : ' + error.message);
                         return;
                       }
-                      safeToast('Souhait ajouté !');
+                      safeToast(isCagnotte ? 'Souhait ajouté en mode cagnotte !' : 'Souhait ajouté !');
                       if (typeof setNewWish === 'function') {
-                        setNewWish({ title: '', price: '', url: '', priority: 'normal' });
+                        setNewWish({ title: '', price: '', url: '', priority: 'normal', isCagnotte: false });
                       }
                       setShowWishModal(false);
                       safeReload();
@@ -650,9 +659,10 @@
                       type="number"
                       inputMode="decimal"
                       step="0.01"
-                      min="0"
                       placeholder="Prix €"
                       value={(newWish && newWish.price) || ''}
+                      required={Boolean(newWish && newWish.isCagnotte)}
+                      min={newWish && newWish.isCagnotte ? '0.01' : '0'}
                       onChange={(e) =>
                         setNewWish &&
                         setNewWish((prev) => ({ ...(prev || {}), price: e.target.value }))
@@ -660,6 +670,23 @@
                       className="bg-[#070708] border border-[#2c2518] rounded-xl px-3.5 py-2.5 text-sm"
                     />
                   </div>
+                  <label className="flex items-start gap-2 rounded-xl bg-[#070708] border border-[#2c2518] px-3 py-2.5 text-xs text-[#c7bea9]">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newWish && newWish.isCagnotte)}
+                      onChange={(e) =>
+                        setNewWish &&
+                        setNewWish((prev) => ({ ...(prev || {}), isCagnotte: e.target.checked }))
+                      }
+                      className="mt-0.5 accent-[#d4af37]"
+                    />
+                    <span>
+                      Activer le mode cagnotte
+                      <span className="block text-[11px] text-[#9e947f] mt-0.5">
+                        Un prix est requis. Les chiens pourront choisir cet article lors d’un paiement.
+                      </span>
+                    </span>
+                  </label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
                       type="text"

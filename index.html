@@ -113,6 +113,13 @@
       return /[;"\n\r]/.test(s) ? `"${s}"` : s;
     };
     const normalizeExternalKey = (payerName) => ((payerName || '').trim() || 'Autre').toLowerCase();
+    const createRequestId = () => {
+      if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = Math.floor(Math.random() * 16);
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+      });
+    };
 
     const getDeadlineDateTime = (inst) => {
       if (!inst?.date_label || !inst?.deadline_time) return null;
@@ -478,7 +485,7 @@
       const [regRole, setRegRole] = useState('dog');
       const [inviteInput, setInviteInput] = useState('');
       const [newLink, setNewLink] = useState({ platform: '', url: '' });
-      const [newWish, setNewWish] = useState({ title: '', price: '', url: '', priority: 'normal' });
+      const [newWish, setNewWish] = useState({ title: '', price: '', url: '', priority: 'normal', isCagnotte: false });
       const [newTask, setNewTask] = useState({
         title: '',
         description: '',
@@ -494,7 +501,7 @@
       const [lightboxUrl, setLightboxUrl] = useState(null);
       const [newReward, setNewReward] = useState({ title: '', cost: 100, description: '' });
       const [newDate, setNewDate] = useState({ title: '', date: '', note: '', recurrence: 'none' });
-      const [newPayment, setNewPayment] = useState({ dogId: '', externalName: '', amount: '', method: '', note: '' });
+      const [newPayment, setNewPayment] = useState({ dogId: '', externalName: '', amount: '', method: '', note: '', wishlistItemId: '' });
       const [pointsAdjust, setPointsAdjust] = useState({ dogId: '', amount: '', reason: '' });
       const [selectedWheelId, setSelectedWheelId] = useState('');
       const selectedWheelIdRef = useRef('');
@@ -893,8 +900,10 @@
       );
       const pendingRandomForGoddess = useMemo(
         () => randomTaskInstances.filter((inst) =>
-          ['active', 'submitted'].includes(inst.status) ||
-          (inst.status === 'expired' && !resolvedTaskIds.includes(`rnd_${inst.id}`))
+          !inst.consequence_handled_at && (
+            ['active', 'submitted'].includes(inst.status) ||
+            (inst.status === 'expired' && !resolvedTaskIds.includes(`rnd_${inst.id}`))
+          )
         ),
         [randomTaskInstances, resolvedTaskIds]
       );
@@ -971,9 +980,11 @@
 
         return Array.from(groups.values()).map((list) => {
           const needsAction = list.filter((i) =>
-            i.status === 'submitted' ||
-            (i.status === 'expired' && !resolvedTaskIds.includes(`rnd_${i.id}`)) ||
-            (i.status === 'active')
+            !i.consequence_handled_at && (
+              i.status === 'submitted' ||
+              (i.status === 'expired' && !resolvedTaskIds.includes(`rnd_${i.id}`)) ||
+              i.status === 'active'
+            )
           );
 
           let picked;
@@ -981,8 +992,10 @@
 
           if (isGoddess) {
             const goddessNeedsAction = list.filter((i) =>
-              i.status === 'submitted' ||
-              (i.status === 'expired' && !resolvedTaskIds.includes(`rnd_${i.id}`))
+              !i.consequence_handled_at && (
+                i.status === 'submitted' ||
+                (i.status === 'expired' && !resolvedTaskIds.includes(`rnd_${i.id}`))
+              )
             );
             pendingCount = goddessNeedsAction.length;
             if (goddessNeedsAction.length > 0) {
@@ -1525,6 +1538,16 @@
             sb.from('notifications').select('*').eq('target_user_id', prof.id).is('archived_at', null).order('created_at', { ascending: false }).limit(50)
           ]);
 
+          const firstQueryError = [
+            ['profils', pRes],
+            ['tâches', tiRes],
+            ['paiements', payRes],
+            ['notifications', nRes],
+          ].find(([, result]) => result.error);
+          if (firstQueryError) {
+            throw new Error(`Chargement ${firstQueryError[0]} : ${firstQueryError[1].error.message}`);
+          }
+
           const p1Profiles = pRes.data || [];
           const p1Dogs = p1Profiles.filter((u) => u.role === 'dog' && u.linked_goddess_id === gId);
           const p1Goddess = p1Profiles.find((u) => u.id === gId) || null;
@@ -1555,10 +1578,28 @@
             isG ? sb.from('pending_wheel_spins').select('*').eq('goddess_id', gId).order('created_at') : Promise.resolve({ data: [] }),
             sb.from('punishment_logs').select('*').eq('goddess_id', gId).order('created_at', { ascending: false }).limit(200),
             sb.from('important_dates').select('*').eq('goddess_id', gId).order('event_date'),
-            sb.from('punishment_presets').select('*').eq('goddess_id', gId).order('created_at').then((res) => (res.error ? { data: [] } : res)),
-            sb.from('random_task_rules').select('*').order('created_at', { ascending: false }).then((res) => (res.error ? { data: [] } : res)),
-            sb.from('random_task_instances').select('*').order('created_at', { ascending: false }).then((res) => (res.error ? { data: [] } : res))
+            sb.from('punishment_presets').select('*').eq('goddess_id', gId).order('created_at'),
+            sb.from('random_task_rules').select('*').order('created_at', { ascending: false }),
+            sb.from('random_task_instances').select('*').order('created_at', { ascending: false })
           ]);
+
+          const dataQueryError = [
+            ['liens de paiement', lRes],
+            ['liste de souhaits', wRes],
+            ['modèles de tâches', tRes],
+            ['récompenses', rRes],
+            ['échanges de récompenses', rdRes],
+            ['roues', whRes],
+            ['tirages en attente', psRes],
+            ['historique des punitions', plRes],
+            ['dates importantes', dRes],
+            ['modèles de punition', prRes],
+            ['règles d’ordres surprises', rrRes],
+            ['ordres surprises', riRes],
+          ].find(([, result]) => result.error);
+          if (dataQueryError) {
+            throw new Error(`Chargement ${dataQueryError[0]} : ${dataQueryError[1].error.message}`);
+          }
 
           const allProfiles = pRes.data || [];
           const dogsList = allProfiles.filter((u) => u.role === 'dog' && u.linked_goddess_id === gId);
@@ -1708,7 +1749,7 @@
             }
           }
         } catch (err) {
-          setAuthError('Erreur : ' + (err?.message || 'Vérifiez vos clés Supabase.'));
+          setAuthError('Erreur de chargement : ' + (err?.message || 'Vérifiez votre connexion et la configuration Supabase.'));
         } finally {
           setLoading(false);
           loadInFlightRef.current = false;
@@ -1725,13 +1766,18 @@
         setIsFlushingQueue(true);
         const remaining = [];
         let processedCount = 0;
+        let legacyDeductionCount = 0;
 
         try {
           for (const item of current) {
+            if (item.type === 'deduct_points' && !item.payload?.p_request_id) {
+              legacyDeductionCount += 1;
+              continue;
+            }
             let error = null;
             try {
               if (item.type === 'deduct_points') {
-                ({ error } = await sb.rpc('deduct_dog_points', item.payload));
+                ({ error } = await sb.rpc('deduct_dog_points_once', item.payload));
                 if (!error && item.meta?.dogId && item.meta?.message) {
                   await notify(item.meta.dogId, item.meta.message, 'points', `q-${item.id}`);
                 }
@@ -1762,6 +1808,13 @@
 
           if (processedCount > 0) {
             showToast(`${processedCount} action(s) hors ligne synchronisée(s).`);
+            await loadAllData(false);
+          }
+          if (legacyDeductionCount > 0) {
+            showToast(
+              `${legacyDeductionCount} ancienne(s) sanction(s) sans clé anti-doublon ont été retirées de la file. Vérifie le solde avant de les refaire.`,
+              6000
+            );
             await loadAllData(false);
           }
         } finally {
@@ -1956,7 +2009,13 @@
         return () => clearInterval(id);
       }, [currentUser?.id, isGoddess, notifPrefs.task, visibleTasks, notifications]);
 
-      const isMissedChoicePending = (inst) => Boolean(inst && inst.status === 'missed' && inst.is_overdue && !resolvedTaskIds.includes(inst.id));
+      const isMissedChoicePending = (inst) => Boolean(
+        inst &&
+        !inst.consequence_handled_at &&
+        inst.status === 'missed' &&
+        inst.is_overdue &&
+        !resolvedTaskIds.includes(inst.id)
+      );
       const baseGoddessTasks = useMemo(
         () => visibleTasks.filter((inst) => taskDogFilter === 'all' || inst.dog_id === taskDogFilter),
         [visibleTasks, taskDogFilter]
@@ -2105,7 +2164,10 @@
       const pendingReviewsCount = visibleTasks.filter((t) => t.status === 'submitted').length;
       const pendingPaymentsCount = pendingPaymentsList.length;
       const missedPendingDecisions = useMemo(
-        () => visibleTasks.filter((t) => isMissedChoicePending(t) || (t.status === 'pending' && isTaskPastDeadline(t))),
+        () => visibleTasks.filter((t) =>
+          !t.consequence_handled_at &&
+          (isMissedChoicePending(t) || (t.status === 'pending' && isTaskPastDeadline(t)))
+        ),
         [visibleTasks, resolvedTaskIds]
       );
       const dogActionableTasks = visibleTasks.filter((t) => t.status === 'pending' && !isTaskExpiredNextDay(t) && !isTaskPastDeadline(t));
@@ -2463,17 +2525,24 @@
         const dog = myDogs.find((d) => d.id === dogId);
         if (!dog || !pts || pts <= 0) return showToast('Montant invalide.');
         const cleanReason = reasonText.trim() || 'Sanction';
-        const payload = { p_dog_id: dogId, p_points: pts, p_reason: cleanReason };
+        const payload = {
+          p_request_id: createRequestId(),
+          p_dog_id: dogId,
+          p_points: pts,
+          p_reason: cleanReason,
+        };
         const fallbackMessage = `La Déesse vous a retiré ${pts} points (${cleanReason}). Solde : ${Math.max(0, (dog.points || 0) - pts)} pts.`;
 
         if (!navigator.onLine) {
           enqueueOfflineAction({ type: 'deduct_points', payload, meta: { dogId, message: fallbackMessage } });
           return;
         }
-        const { data, error } = await callRpcFast('deduct_dog_points', payload, 3500);
+        const { data, error } = await callRpcFast('deduct_dog_points_once', payload, 3500);
         if (error) {
           if (isNetworkOrOfflineError(error)) {
             enqueueOfflineAction({ type: 'deduct_points', payload, meta: { dogId, message: fallbackMessage } });
+            showToast('Sanction en attente de confirmation réseau ; elle sera rejouée avec une clé anti-doublon.', 6000);
+            if (navigator.onLine) flushOfflineQueue();
             return;
           }
           return showToast('Erreur : ' + error.message);
@@ -2545,33 +2614,63 @@
           const nextStatus = isRandom
             ? (kind === 'reject' ? 'refused' : 'expired')
             : (kind === 'reject' ? 'rejected' : 'missed');
+          const cleanPreset = (customPresetText || '').trim();
+          if (!['none', 'preset', 'wheel'].includes(choice)) {
+            return showToast('Choix de conséquence invalide.');
+          }
+          if (choice === 'preset' && !cleanPreset) {
+            return showToast('Saisissez ou sélectionnez une punition prédéfinie.');
+          }
 
-          const updateTableStatus = async () => {
-            if (isRandom) {
-              const oldProof = inst.proof_url;
-              const ok = await runSb(
-                sb.from('random_task_instances').update({ status: nextStatus, proof_url: null }).eq('id', inst.id)
-              );
-              if (ok && oldProof) {
-                await removeProofIfUnused(sb, oldProof, inst.id, 'random', taskInstances, randomTaskInstances);
-              }
-              return ok;
-            }
-            const oldProof = inst.proof_path;
-            const ok = await runSb(
-              sb.from('task_instances').update({ status: nextStatus, is_overdue: false, proof_path: null }).eq('id', inst.id)
+          const defWheel = choice === 'wheel'
+            ? (wheels.find((w) => w.is_default) || wheels[0])
+            : null;
+          const { data, error } = await sb.rpc('resolve_task_consequence', {
+            p_instance_kind: isRandom ? 'random' : 'task',
+            p_instance_id: inst.id,
+            p_outcome: nextStatus,
+            p_choice: choice,
+            p_reason: reasonFull,
+            p_preset_text: choice === 'preset' ? cleanPreset : null,
+            p_wheel_id: defWheel?.id || null,
+            p_date_label: todayIso(),
+          });
+          if (error) {
+            showToast('Erreur enregistrement de la décision : ' + error.message);
+            return;
+          }
+          if (!data?.ok) {
+            showToast('La base n’a pas confirmé la décision.');
+            return;
+          }
+
+          if (data.already_handled) {
+            markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
+            setPenaltyModal(null);
+            const previousChoice = data.choice === 'punishment' ? 'preset' : data.choice;
+            showToast(
+              previousChoice === choice
+                ? 'Cette décision était déjà enregistrée.'
+                : 'Une décision est déjà enregistrée pour cette tâche.'
             );
-            if (ok && oldProof) {
-              await removeProofIfUnused(sb, oldProof, inst.id, 'task', taskInstances, randomTaskInstances);
-            }
-            return ok;
-          };
+            await loadAllData(false);
+            return;
+          }
+
+          if (data.proof_path) {
+            await removeProofIfUnused(
+              sb,
+              data.proof_path,
+              inst.id,
+              isRandom ? 'random' : 'task',
+              taskInstances,
+              randomTaskInstances
+            );
+          }
+          markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
+          flashTaskVerdict(isRandom ? `rnd_${inst.id}` : inst.id, nextStatus, 1800, inst.title_snapshot || inst.title);
 
           if (choice === 'none') {
-            const ok = await updateTableStatus();
-            if (!ok) return;
-            markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-            flashTaskVerdict(isRandom ? `rnd_${inst.id}` : inst.id, nextStatus, 1800, inst.title_snapshot || inst.title);
             await sb.from('notifications').update({ is_read: true }).eq('target_user_id', goddessId).eq('is_read', false).ilike('message', `%${inst.title_snapshot}%`);
             notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de ne rien faire.`, 'punishment', `pen-none-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
             showToast('Choix enregistré : aucune punition.');
@@ -2580,24 +2679,12 @@
             return;
           }
           if (choice === 'preset') {
-            const clean = (customPresetText || '').trim();
-            if (!clean) return showToast('Saisissez ou sélectionnez une punition prédéfinie.');
-            const ok = await updateTableStatus();
-            if (!ok) return;
-            markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-            flashTaskVerdict(isRandom ? `rnd_${inst.id}` : inst.id, nextStatus, 1800, inst.title_snapshot || inst.title);
-            await sb.from('punishment_logs').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_name: 'Prédéfinie', result: clean, reason: reasonFull, date_label: todayIso(), status: 'pending' });
-            notify(inst.dog_id, `${reasonFull} — la Déesse a choisi une punition prédéfinie : ${clean}.`, 'punishment', `pen-pre-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
+            notify(inst.dog_id, `${reasonFull} — la Déesse a choisi une punition prédéfinie : ${cleanPreset}.`, 'punishment', `pen-pre-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
             setPenaltyModal(null);
             showToast('Punition prédéfinie envoyée au chien.');
             loadAllData(false);
             return;
           }
-          const defWheel = wheels.find((w) => w.is_default) || wheels[0];
-          const ok = await updateTableStatus();
-          if (!ok) return;
-          markTaskDecisionResolved(isRandom ? `rnd_${inst.id}` : inst.id);
-          await sb.from('pending_wheel_spins').insert({ goddess_id: goddessId, dog_id: inst.dog_id, wheel_id: defWheel?.id || null, reason: reasonFull });
           notify(inst.dog_id, `${reasonFull} — la Déesse a choisi de tourner la roue. Résultat à venir.`, 'punishment', `pen-wheel-${inst.id}`).catch((e) => console.warn('NOTIFY_PEN_ERR:', e));
           if (defWheel) selectWheel(defWheel.id);
           setWheelTargetDogId(inst.dog_id);
@@ -2907,7 +2994,7 @@
       const renderRandomTaskCard = ({ inst, pendingCount = 0 }) => {
         const dog = myDogs.find((u) => u.id === inst.dog_id);
         const isExpired = inst.status === 'expired' || (inst.status === 'active' && new Date(inst.expires_at).getTime() <= nowMs);
-        const needsDecision = isGoddess && isExpired && !resolvedTaskIds.includes(`rnd_${inst.id}`);
+        const needsDecision = isGoddess && isExpired && !inst.consequence_handled_at && !resolvedTaskIds.includes(`rnd_${inst.id}`);
         const isUploading = randomProofUploading === inst.id;
         const isBusyRandom = busyRandomActionId === inst.id || isUploading;
         const isValidated = inst.status === 'validated';
@@ -3297,6 +3384,11 @@
           )}
 
           <main className="max-w-xl mx-auto px-4 pt-5 space-y-6">
+            {authError && (
+              <div role="alert" className="p-3.5 rounded-2xl bg-[#241013] border border-[#7f1d1d] text-xs text-[#fca5a5]">
+                {authError}
+              </div>
+            )}
             <MainErrorBoundary resetKey={`${activeTab}-${goddessSubTab}`} onRetry={() => loadAllData(false)}>
                 {activeTab !== 'tasks' && activeTab !== 'home' && renderDogRandomBanner()}
                 {!isGoddess && pendingPunishmentsToValidate.length > 0 && activeTab !== 'home' && (
@@ -3515,6 +3607,7 @@
                   goddessSubTab={goddessSubTab}
                   setGoddessSubTab={setGoddessSubTab}
                   paymentLinks={paymentLinks}
+                  payments={payments}
                   newLink={newLink}
                   setNewLink={setNewLink}
                   wishlist={wishlist}
@@ -3546,6 +3639,8 @@
                   currentUser={currentUser}
                   safeAddedBy={safeAddedBy}
                   myDogs={myDogs}
+                  wishlist={wishlist}
+                  payments={payments}
                   externalContributors={externalContributors}
                   accounting={accounting}
                   filteredValidatedPayments={filteredValidatedPayments}
