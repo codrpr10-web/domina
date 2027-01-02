@@ -106,6 +106,7 @@
 
     const spin = () => {
       if (isSpinning || count < 2 || disabled) return;
+      if (typeof window.haptic === 'function') window.haptic('spin');
       setIsSpinning(true);
       setLastWin(null);
       const winIndex = Math.floor(Math.random() * count);
@@ -119,6 +120,7 @@
         setIsSpinning(false);
         const winner = segments[winIndex];
         setLastWin(winner.label);
+        if (typeof window.haptic === 'function') window.haptic('success');
         if (onResult) onResult(winner.label);
       }, 4200);
     };
@@ -188,7 +190,7 @@
           {isSpinning ? 'La roue tourne...' : buttonLabel}
         </button>
         {lastWin && (
-          <div className="mt-4 px-5 py-3 rounded-2xl bg-[#16130b] border border-[#d4af37] text-center shadow-[0_0_24px_rgba(212,175,55,0.15)]">
+          <div className="mt-4 px-5 py-3 rounded-2xl bg-[#16130b] border border-[#d4af37] text-center shadow-[0_0_24px_rgba(212,175,55,0.15)] animate-haptic-pop">
             <p className="text-[10px] uppercase tracking-[0.22em] text-[#d4af37] font-bold">
               Sentence attribuée
             </p>

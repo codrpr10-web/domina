@@ -1,6 +1,6 @@
 (() => {
   // [REACT] Hooks locaux du composant Wishlist
-  const { useMemo, useState } = window.React || React;
+  const { useEffect, useMemo, useRef, useState } = window.React || React;
 
   // [ORDRE] Priorités de tri (du plus urgent au moins prioritaire)
   const PRIO_RANK = {
@@ -132,6 +132,34 @@
       });
       return contributors;
     }, [payments]);
+
+    // [HAPTIQUE] Célébration unique lorsqu'une cagnotte atteint son objectif
+    const celebratedCagnotteRef = useRef(null);
+    useEffect(() => {
+      const completedIds = new Set();
+      (Array.isArray(wishlist) ? wishlist : []).forEach((w) => {
+        if (!w || !w.is_cagnotte || w.is_fulfilled) return;
+        const targetCents = Math.round(Number(w.price) * 100);
+        const collectedCents = Math.round((validatedWishlistTotals[w.id] || 0) * 100);
+        if (targetCents > 0 && collectedCents >= targetCents) {
+          completedIds.add(w.id);
+        }
+      });
+      if (celebratedCagnotteRef.current === null) {
+        celebratedCagnotteRef.current = completedIds;
+        return;
+      }
+      let newlyCompleted = false;
+      completedIds.forEach((id) => {
+        if (!celebratedCagnotteRef.current.has(id)) {
+          newlyCompleted = true;
+        }
+      });
+      celebratedCagnotteRef.current = completedIds;
+      if (newlyCompleted && typeof window.haptic === 'function') {
+        window.haptic('celebrate');
+      }
+    }, [wishlist, validatedWishlistTotals]);
 
     // [CRÉATION] Ajout d'un article avec garde anti-doublon
     const handleAddWish = async (e) => {
@@ -446,6 +474,8 @@
                   className={`p-4 rounded-2xl bg-[#111114] border ${
                     w.is_fulfilled
                       ? 'border-emerald-800/40 opacity-60'
+                      : isCagnotteComplete
+                      ? 'border-emerald-600/60 animate-celebrate-glow'
                       : isReserved
                       ? 'border-emerald-700/40'
                       : 'border-[#2c2518]'
@@ -469,7 +499,7 @@
                         {w.is_cagnotte && (
                           <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${
                             isCagnotteComplete
-                              ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300'
+                              ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300 animate-haptic-pop'
                               : 'bg-[#1f190c] border-[#d4af37]/40 text-[#e7c86b]'
                           }`}>
                             {isCagnotteComplete ? 'Cagnotte complète' : 'Mode cagnotte'}
