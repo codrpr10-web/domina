@@ -874,6 +874,7 @@
             prev.map((r) => (r.id === inst.id ? { ...r, status: decision, proof_url: nextProofUrl } : r))
           );
           if (decision === 'validated') {
+            if (typeof window.haptic === 'function') window.haptic('success');
             flashTaskVerdict(`rnd_${inst.id}`, 'validated', 1800, inst.title);
           }
           if (decision === 'validated' && Number(inst.points_reward) > 0) {
@@ -2783,6 +2784,7 @@
           if (data?.already_done) {
             showToast('Preuve déjà validée.');
           } else {
+            if (typeof window.haptic === 'function') window.haptic('success');
             const pts = Number(inst.points_snapshot) || 0;
             setMyDogs((prev) => prev.map((d) => (d.id === inst.dog_id ? { ...d, points: (d.points || 0) + pts } : d)));
             showToast(`Tâche validée (+${pts} pts).`);
